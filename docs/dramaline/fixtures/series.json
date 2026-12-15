@@ -1,0 +1,190 @@
+{
+  "filename": "灯河.md",
+  "sha256": "04c82f2f2e9c9802535915bd4e60baa36713b72ce9476922925008733c798925",
+  "durationSeconds": [
+    60,
+    90
+  ],
+  "aspectRatios": [
+    "9:16",
+    "16:9"
+  ],
+  "approvals": [
+    "cast",
+    "boards:1",
+    "pilot:1",
+    "boards:2",
+    "pilot:2",
+    "boards:3",
+    "pilot:3"
+  ],
+  "episodes": [
+    {
+      "episode": 1,
+      "headingLine": 3,
+      "lines": [
+        {
+          "line": 7,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "师父，船还没开。把河灯借我一夜，明早一定还你。",
+          "sha256": "4af0d01bdf08c2f52e9e626d53effb23c1383f45ad0f6370beb58bb4b5248a73"
+        },
+        {
+          "line": 11,
+          "speaker": "白砚",
+          "mode": "onscreen",
+          "text": "一条河有两岸。你知道要把灯送去哪边吗？",
+          "sha256": "9f2334f1b7329752987d43be09d07fa6a0ced3c9839e81bed031646acf1e439d"
+        },
+        {
+          "line": 13,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "娘在信里写了，十七号船。跟着她的船走，准没错。",
+          "sha256": "f556e7aac74f394f20c2dff715ddf3a101ade52a678a858da861d2b7a5884fa1"
+        },
+        {
+          "line": 17,
+          "speaker": "白砚",
+          "mode": "onscreen",
+          "text": "你小时候看印章，总爱从正面念。把纸翻过来，再念一遍。",
+          "sha256": "0eec07869ee548e2b975017fcd774cba6ea41b1feff4cd292eb1f0cf34b39741"
+        },
+        {
+          "line": 19,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "不是十七，是七十。",
+          "sha256": "7a138839316993c57cf23088deb91cc6e8854e6e54773e0a34da0ea61cfb0a02"
+        },
+        {
+          "line": 23,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "那是娘答应我的信号。你为什么也会？",
+          "sha256": "2779fad130c449a78799e8c6ae8eb43bf3613db79f59288155386999a9f7dc0e"
+        }
+      ],
+      "start": {
+        "look": "雨披",
+        "bell": "岚",
+        "thread": "有红线"
+      },
+      "end": {
+        "look": "雨披",
+        "bell": "白砚",
+        "thread": "有红线"
+      }
+    },
+    {
+      "episode": 2,
+      "headingLine": 27,
+      "lines": [
+        {
+          "line": 31,
+          "speaker": "白砚",
+          "mode": "onscreen",
+          "text": "小岚，你娘走的那年，给我留了七十盏灯。每天放一盏，直到你肯出门。",
+          "sha256": "1e5107d475a6815898db37b6c777ac8f509801eff86300dbd4e191b9598e5e84"
+        },
+        {
+          "line": 33,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "我等了十年。河上这些灯，怎么一直没放完？",
+          "sha256": "e3ef061cc310391c681ba10df0f7eb1fc5edb4fafe56bed75cac7dd3257f5f35"
+        },
+        {
+          "line": 37,
+          "speaker": "白砚",
+          "mode": "onscreen",
+          "text": "有人每天早上去下游捞回来。晒干了，补上洞，再放一遍。",
+          "sha256": "2551b1fb15a22be94c1131cdf16b6ca13b33284bed761acf0adf647021631127"
+        },
+        {
+          "line": 39,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "你的腿就是这样伤的？",
+          "sha256": "45b909dcef58d69e4e5dd391b328adb8f7422774e7a887cd03958ea9cd1691ba"
+        },
+        {
+          "line": 45,
+          "speaker": "白砚",
+          "mode": "phone",
+          "text": "别上船！看水里，那盏灯在往哪儿走？",
+          "sha256": "3e71eae402fb1415c0c1b9ebc31dc8096ed71623856896483726f8bb1636a459"
+        }
+      ],
+      "start": {
+        "look": "雨披",
+        "bell": "白砚",
+        "thread": "有红线"
+      },
+      "end": {
+        "look": "青衣",
+        "bell": "岚",
+        "thread": "有红线"
+      }
+    },
+    {
+      "episode": 3,
+      "headingLine": 49,
+      "lines": [
+        {
+          "line": 53,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "我知道是你。出来吧，师父。",
+          "sha256": "0486c6ac113729da77190f75503b9f7a254e7d1aa7ddb07b33b83c082c09e0a8"
+        },
+        {
+          "line": 57,
+          "speaker": "白砚",
+          "mode": "onscreen",
+          "text": "还差你手上那一只。凑齐了，这是我最后一次来收灯。",
+          "sha256": "716c7df7bccf1b30e81049be1f369f3bd5f8b26f777cc4a61f53ddd359c58a74"
+        },
+        {
+          "line": 59,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "我小时候总问，灯放走了，娘怎么找得到回家的路？",
+          "sha256": "737b8d66d463a915a33c65eae58776a7dbe59f9f8cb7514578acd41bfaa39abe"
+        },
+        {
+          "line": 61,
+          "speaker": "白砚",
+          "mode": "onscreen",
+          "text": "她说，只要你肯往前走，她就知道该往哪儿去。",
+          "sha256": "92495d37915ef57e0184960a50a0ab6c871b3013b1139838aa1d7b5c9595dd6e"
+        },
+        {
+          "line": 65,
+          "speaker": "岚",
+          "mode": "onscreen",
+          "text": "这一回，让它走。咱们回去开门。",
+          "sha256": "53f08f8408f92d52d9fdb4cfc573c7b0fe5ce5fe527cdc9d900346bdbf0c503f"
+        },
+        {
+          "line": 69,
+          "speaker": "岚",
+          "mode": "offscreen",
+          "text": "师父，明天，教我扎第一盏新灯吧。",
+          "sha256": "bd65c7aa008c74839f72cea55c0ee0d22b1e4f0ff25d2e5a67b0e33a9a520cfe"
+        }
+      ],
+      "start": {
+        "look": "青衣",
+        "bell": "岚",
+        "thread": "有红线"
+      },
+      "end": {
+        "look": "青衣",
+        "bell": "东门门楣",
+        "thread": "无红线"
+      }
+    }
+  ]
+}

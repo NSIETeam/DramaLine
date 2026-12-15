@@ -1,0 +1,462 @@
+{
+  "layout": {
+    "layoutId": "shop",
+    "revision": 1,
+    "unit": "m",
+    "axes": [
+      "east",
+      "up",
+      "south"
+    ],
+    "source": "calibrated",
+    "size": [
+      8,
+      3,
+      6
+    ],
+    "boxes": [
+      {
+        "id": "floor",
+        "center": [
+          0,
+          -0.05,
+          0
+        ],
+        "size": [
+          8,
+          0.1,
+          6
+        ]
+      },
+      {
+        "id": "west",
+        "center": [
+          -4,
+          1.5,
+          0
+        ],
+        "size": [
+          0.1,
+          3,
+          6
+        ]
+      },
+      {
+        "id": "north",
+        "center": [
+          0,
+          1.5,
+          -3
+        ],
+        "size": [
+          8,
+          3,
+          0.1
+        ]
+      },
+      {
+        "id": "south",
+        "center": [
+          0,
+          1.5,
+          3
+        ],
+        "size": [
+          8,
+          3,
+          0.1
+        ]
+      },
+      {
+        "id": "east-north",
+        "center": [
+          4,
+          1.5,
+          -1.75
+        ],
+        "size": [
+          0.1,
+          3,
+          2.5
+        ]
+      },
+      {
+        "id": "east-south",
+        "center": [
+          4,
+          1.5,
+          1.75
+        ],
+        "size": [
+          0.1,
+          3,
+          2.5
+        ]
+      },
+      {
+        "id": "lintel",
+        "center": [
+          4,
+          2.6,
+          0
+        ],
+        "size": [
+          0.1,
+          0.8,
+          1
+        ]
+      },
+      {
+        "id": "counter",
+        "center": [
+          0,
+          0.45,
+          -0.85
+        ],
+        "size": [
+          2.8,
+          0.9,
+          0.65
+        ]
+      }
+    ],
+    "openings": [
+      {
+        "id": "east-door",
+        "center": [
+          4,
+          1.1,
+          0
+        ],
+        "size": [
+          0.1,
+          2.2,
+          1
+        ]
+      }
+    ],
+    "lights": [
+      {
+        "id": "lamp",
+        "position": [
+          0,
+          1.1,
+          -0.85
+        ]
+      }
+    ]
+  },
+  "shotId": "E1S03",
+  "sceneId": "shop-night",
+  "durationMs": 4000,
+  "aspectRatios": [
+    "16:9",
+    "9:16"
+  ],
+  "blocking": [
+    {
+      "id": "lan",
+      "height": 1.62,
+      "radius": 0.22,
+      "keys": [
+        {
+          "timeMs": 0,
+          "position": [
+            -1,
+            0,
+            0
+          ],
+          "gazeTargetId": "bai"
+        },
+        {
+          "timeMs": 4000,
+          "position": [
+            -1,
+            0,
+            0
+          ],
+          "gazeTargetId": "bai"
+        }
+      ]
+    },
+    {
+      "id": "bai",
+      "height": 1.77,
+      "radius": 0.22,
+      "keys": [
+        {
+          "timeMs": 0,
+          "position": [
+            1,
+            0,
+            0
+          ],
+          "gazeTargetId": "lan"
+        },
+        {
+          "timeMs": 4000,
+          "position": [
+            1,
+            0,
+            0
+          ],
+          "gazeTargetId": "lan"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "eventId": "pass-1",
+      "itemId": "bell",
+      "kind": "give",
+      "timeMs": 1000,
+      "previousOwner": "lan",
+      "owner": "bai"
+    }
+  ],
+  "camera": [
+    {
+      "timeMs": 0,
+      "eye": [
+        0,
+        1.5,
+        2.8
+      ],
+      "target": [
+        0,
+        1.5,
+        0
+      ],
+      "verticalFovDeg": 60
+    },
+    {
+      "timeMs": 4000,
+      "eye": [
+        0,
+        1.5,
+        2.0
+      ],
+      "target": [
+        0,
+        1.5,
+        0
+      ],
+      "verticalFovDeg": 60
+    }
+  ],
+  "variants": [
+    {
+      "id": "reverse",
+      "camera": [
+        {
+          "timeMs": 0,
+          "eye": [
+            1,
+            1.5,
+            -2
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        },
+        {
+          "timeMs": 4000,
+          "eye": [
+            1,
+            1.5,
+            -2
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        }
+      ],
+      "expected": [
+        "axis_jump"
+      ]
+    },
+    {
+      "id": "double-cross",
+      "camera": [
+        {
+          "timeMs": 0,
+          "eye": [
+            2,
+            1.5,
+            2
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        },
+        {
+          "timeMs": 2000,
+          "eye": [
+            2,
+            1.5,
+            -2
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        },
+        {
+          "timeMs": 4000,
+          "eye": [
+            2,
+            1.5,
+            2
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        }
+      ],
+      "crossingsMs": [
+        1000,
+        3000
+      ]
+    },
+    {
+      "id": "neutral",
+      "camera": [
+        {
+          "timeMs": 0,
+          "eye": [
+            2,
+            1.5,
+            0
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        },
+        {
+          "timeMs": 4000,
+          "eye": [
+            2,
+            1.5,
+            0
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        }
+      ],
+      "side": "neutral"
+    },
+    {
+      "id": "through-door",
+      "camera": [
+        {
+          "timeMs": 0,
+          "eye": [
+            3,
+            1.5,
+            0
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        },
+        {
+          "timeMs": 4000,
+          "eye": [
+            5,
+            1.5,
+            0
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        }
+      ],
+      "wall": false
+    },
+    {
+      "id": "through-wall",
+      "camera": [
+        {
+          "timeMs": 0,
+          "eye": [
+            3,
+            1.5,
+            1
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        },
+        {
+          "timeMs": 4000,
+          "eye": [
+            5,
+            1.5,
+            1
+          ],
+          "target": [
+            0,
+            1.5,
+            0
+          ],
+          "verticalFovDeg": 60
+        }
+      ],
+      "wall": true
+    }
+  ],
+  "expected": {
+    "ownerAt999Ms": "lan",
+    "ownerAt1000Ms": "bai",
+    "leftAtStart": "lan",
+    "rightAtStart": "bai",
+    "sampleMs": [
+      0,
+      2000,
+      4000
+    ],
+    "centerTargetUV": [
+      0.5,
+      0.5
+    ],
+    "cameraZAt2000Ms": 2.4,
+    "projectedActorsInsideAtEnd": {
+      "16:9": [
+        "lan",
+        "bai"
+      ],
+      "9:16": []
+    }
+  }
+}

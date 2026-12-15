@@ -2,6 +2,10 @@
 
 每次只认领一个有明确编号的执行任务。在独立工作目录中按允许路径修改，提交一个 PR。保留原剧本、已确认选择、历史素材与供应商任务编号。共享契约冲突时报告具体依赖与复现步骤。
 
+## 执行任务
+
+按 [DEVELOPMENT.md](DEVELOPMENT.md) 认领 [TASK_INDEX.md](TASK_INDEX.md) 中的一个任务。先读 [CONTRACTS.md](CONTRACTS.md) 和对应本地议题。`docs/dramaline/tasks.json` 中的 `allowed` 是本票完整写集合，`tests` 为必交测试。`codex/<任务 ID 小写>` 分支与 `Task: ID`、`Closes #编号` 两行须一致。超出边界的改动由维护者拆票。受保护的历史回归、契约和流程按原样执行。执行票的文档证据写入 PR，网站文档和译文由获授权的维护 PR 同步。
+
 ## 基础工作台
 
 开源自托管、Agent 驱动的 AI 视频创作工作台：创作者经 Web 工作台、内嵌多引擎 Agent 或外部 `/mcp` 协作，完成从源文件到成片或剪映草稿的可审核生产流水线。

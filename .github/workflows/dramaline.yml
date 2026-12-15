@@ -1,0 +1,42 @@
+name: DramaLine
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  task-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+      - name: Check task graph and guard regressions
+        working-directory: trusted
+        run: |
+          python3 tools/dramaline/scope.py --validate --base HEAD
+          python3 -m unittest discover -s tools/dramaline
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          path: candidate
+          persist-credentials: false
+      - name: Check proposed paths, dependency merges and parallel PRs
+        if: github.event_name == 'pull_request'
+        working-directory: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I ../trusted/tools/dramaline/scope.py --base "$TARGET_COMMIT" --event "$GITHUB_EVENT_PATH"

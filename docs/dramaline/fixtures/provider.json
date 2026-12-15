@@ -1,0 +1,79 @@
+{
+  "mode": "offline",
+  "seed": 17,
+  "currency": "CNY",
+  "priceInMinorUnits": 100,
+  "models": [
+    {
+      "id": "plain",
+      "referenceImage": "supported",
+      "firstLast": "unknown",
+      "depth": "unsupported",
+      "pose": "unsupported",
+      "cameraPath": "unknown",
+      "maxRefs": 2
+    },
+    {
+      "id": "guided",
+      "referenceImage": "supported",
+      "firstLast": "supported",
+      "depth": "supported",
+      "pose": "supported",
+      "cameraPath": "supported",
+      "maxRefs": 4
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "late-cast",
+      "events": [
+        "B:completed",
+        "select:B",
+        "A:completed"
+      ],
+      "expected": {
+        "selectedCandidateId": "B"
+      }
+    },
+    {
+      "id": "unknown-after-submit",
+      "events": [
+        "reserved",
+        "network_timeout",
+        "restart"
+      ],
+      "expected": {
+        "submits": 1,
+        "pending": 100,
+        "action": "manual"
+      }
+    },
+    {
+      "id": "retry-download",
+      "events": [
+        "accepted:job1",
+        "download_failed",
+        "restart",
+        "download_ok"
+      ],
+      "expected": {
+        "submits": 1,
+        "downloads": 2,
+        "settled": 100
+      }
+    },
+    {
+      "id": "explicit-retry",
+      "events": [
+        "rejected",
+        "retry",
+        "accepted:job2",
+        "completed"
+      ],
+      "expected": {
+        "submits": 2,
+        "settled": 100
+      }
+    }
+  ]
+}

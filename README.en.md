@@ -4,6 +4,10 @@ A self-hosted production workspace for Chinese 3D-style animated shorts, indepen
 
 The target is a three-episode production starting with a finished script. Choose portrait or landscape framing, approve the cast for the series, then review storyboards and pilot footage for each episode before rendering.
 
+[Task index](TASK_INDEX.md) · [Development](DEVELOPMENT.md) · [Architecture](ARCHITECTURE.md) · [Contracts](CONTRACTS.md) · [Acceptance](TESTING.md)
+
+Planned spatial previews derive editable sets, actor blocking and camera paths from draft shots. Review them during storyboard approval and compare the pilot footage with the planned composition.
+
 ## Local development
 
 Use Python 3.14, uv, Node.js 26.14+ and pnpm. Use an isolated data directory for each checkout.

@@ -1,0 +1,4072 @@
+{
+  "schemaVersion": 1,
+  "checks": [
+    "task-scope",
+    "ci-required"
+  ],
+  "tasks": {
+    "BASE-001": {
+      "number": 32,
+      "feature": "F01",
+      "parent": 2,
+      "milestone": 1,
+      "branch": "codex/base-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/store.py",
+        "lib/director/__init__.py",
+        "lib/director/contracts.py",
+        "tests/integration/lib/director/test_store.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/store.py",
+        "lib/director/__init__.py",
+        "lib/director/contracts.py"
+      ],
+      "tests": [
+        "tests/integration/lib/director/test_store.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/lib/director/test_store.py",
+        "uv run python -m pytest -q tests/integration/lib/project/test_project_manager_concurrent_save.py",
+        "python3 tools/dramaline/scope.py --task BASE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BASE-002": {
+      "number": 33,
+      "feature": "F01",
+      "parent": 2,
+      "milestone": 1,
+      "branch": "codex/base-002",
+      "needs": [
+        "BASE-001"
+      ],
+      "allowed": [
+        "server/app.py",
+        "server/services/director/base.py",
+        "server/services/director/__init__.py",
+        "server/services/director/registry.py",
+        "server/routers/director.py",
+        "tests/integration/server/director/test_base.py"
+      ],
+      "modify": [
+        "server/app.py"
+      ],
+      "create": [
+        "server/services/director/base.py",
+        "server/services/director/__init__.py",
+        "server/services/director/registry.py",
+        "server/routers/director.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_base.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_base.py",
+        "uv run python -m pytest -q tests/integration/lib/project/test_project_manager_concurrent_save.py",
+        "python3 tools/dramaline/scope.py --task BASE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BASE-003": {
+      "number": 34,
+      "feature": "F01",
+      "parent": 2,
+      "milestone": 1,
+      "branch": "codex/base-003",
+      "needs": [
+        "BASE-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/StudioWorkbench.tsx",
+        "frontend/src/components/studio/director/Base.panel.tsx",
+        "frontend/src/components/studio/director/api.ts",
+        "frontend/src/components/studio/director/DirectorDrawer.tsx",
+        "frontend/src/components/studio/director/i18n.ts",
+        "frontend/src/components/studio/director/Base.panel.test.tsx"
+      ],
+      "modify": [
+        "frontend/src/components/studio/StudioWorkbench.tsx"
+      ],
+      "create": [
+        "frontend/src/components/studio/director/Base.panel.tsx",
+        "frontend/src/components/studio/director/api.ts",
+        "frontend/src/components/studio/director/DirectorDrawer.tsx",
+        "frontend/src/components/studio/director/i18n.ts"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Base.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Base.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task BASE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BASE-004": {
+      "number": 35,
+      "feature": "F01",
+      "parent": 2,
+      "milestone": 1,
+      "branch": "codex/base-004",
+      "needs": [
+        "BASE-003"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_base_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_base_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_base_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/project/test_project_manager_concurrent_save.py",
+        "python3 tools/dramaline/scope.py --task BASE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "SCRIPT-001": {
+      "number": 36,
+      "feature": "F02",
+      "parent": 3,
+      "milestone": 1,
+      "branch": "codex/script-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/script.py",
+        "tests/unit/lib/director/test_script.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/script.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_script.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_script.py",
+        "uv run python -m pytest -q tests/integration/lib/episode/test_episode_planner.py",
+        "python3 tools/dramaline/scope.py --task SCRIPT-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "SCRIPT-002": {
+      "number": 37,
+      "feature": "F02",
+      "parent": 3,
+      "milestone": 1,
+      "branch": "codex/script-002",
+      "needs": [
+        "SCRIPT-001",
+        "BASE-002"
+      ],
+      "allowed": [
+        "server/services/director/script.py",
+        "tests/integration/server/director/test_script.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/script.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_script.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_script.py",
+        "uv run python -m pytest -q tests/integration/lib/episode/test_episode_planner.py",
+        "python3 tools/dramaline/scope.py --task SCRIPT-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "SCRIPT-003": {
+      "number": 38,
+      "feature": "F02",
+      "parent": 3,
+      "milestone": 1,
+      "branch": "codex/script-003",
+      "needs": [
+        "SCRIPT-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Script.panel.tsx",
+        "frontend/src/components/studio/director/Script.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Script.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Script.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Script.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task SCRIPT-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "SCRIPT-004": {
+      "number": 39,
+      "feature": "F02",
+      "parent": 3,
+      "milestone": 1,
+      "branch": "codex/script-004",
+      "needs": [
+        "SCRIPT-003",
+        "BASE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_script_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_script_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_script_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/episode/test_episode_planner.py",
+        "python3 tools/dramaline/scope.py --task SCRIPT-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "STORY-001": {
+      "number": 40,
+      "feature": "F03",
+      "parent": 4,
+      "milestone": 1,
+      "branch": "codex/story-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/story.py",
+        "tests/unit/lib/director/test_story.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/story.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_story.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_story.py",
+        "uv run python -m pytest -q tests/integration/lib/project/test_asset_merge.py",
+        "python3 tools/dramaline/scope.py --task STORY-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "STORY-002": {
+      "number": 41,
+      "feature": "F03",
+      "parent": 4,
+      "milestone": 1,
+      "branch": "codex/story-002",
+      "needs": [
+        "STORY-001",
+        "SCRIPT-002"
+      ],
+      "allowed": [
+        "server/services/director/story.py",
+        "tests/integration/server/director/test_story.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/story.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_story.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_story.py",
+        "uv run python -m pytest -q tests/integration/lib/project/test_asset_merge.py",
+        "python3 tools/dramaline/scope.py --task STORY-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "STORY-003": {
+      "number": 42,
+      "feature": "F03",
+      "parent": 4,
+      "milestone": 1,
+      "branch": "codex/story-003",
+      "needs": [
+        "STORY-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Story.panel.tsx",
+        "frontend/src/components/studio/director/Story.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Story.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Story.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Story.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task STORY-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "STORY-004": {
+      "number": 43,
+      "feature": "F03",
+      "parent": 4,
+      "milestone": 1,
+      "branch": "codex/story-004",
+      "needs": [
+        "STORY-003",
+        "SCRIPT-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_story_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_story_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_story_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/project/test_asset_merge.py",
+        "python3 tools/dramaline/scope.py --task STORY-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BEAT-001": {
+      "number": 44,
+      "feature": "F04",
+      "parent": 5,
+      "milestone": 1,
+      "branch": "codex/beat-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/beat.py",
+        "tests/unit/lib/director/test_beat.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/beat.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_beat.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_beat.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_writer.py",
+        "python3 tools/dramaline/scope.py --task BEAT-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "BEAT-002": {
+      "number": 45,
+      "feature": "F04",
+      "parent": 5,
+      "milestone": 1,
+      "branch": "codex/beat-002",
+      "needs": [
+        "BEAT-001",
+        "STORY-002"
+      ],
+      "allowed": [
+        "server/services/director/beat.py",
+        "tests/integration/server/director/test_beat.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/beat.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_beat.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_beat.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_writer.py",
+        "python3 tools/dramaline/scope.py --task BEAT-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BEAT-003": {
+      "number": 46,
+      "feature": "F04",
+      "parent": 5,
+      "milestone": 1,
+      "branch": "codex/beat-003",
+      "needs": [
+        "BEAT-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Beat.panel.tsx",
+        "frontend/src/components/studio/director/Beat.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Beat.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Beat.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Beat.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task BEAT-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "BEAT-004": {
+      "number": 47,
+      "feature": "F04",
+      "parent": 5,
+      "milestone": 1,
+      "branch": "codex/beat-004",
+      "needs": [
+        "BEAT-003",
+        "STORY-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_beat_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_beat_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_beat_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_writer.py",
+        "python3 tools/dramaline/scope.py --task BEAT-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "GATE-001": {
+      "number": 48,
+      "feature": "F05",
+      "parent": 6,
+      "milestone": 1,
+      "branch": "codex/gate-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/gate.py",
+        "tests/unit/lib/director/test_gate.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/gate.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_gate.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_gate.py",
+        "uv run python -m pytest -q tests/unit/lib/generation/test_batch_admission.py",
+        "python3 tools/dramaline/scope.py --task GATE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "GATE-002": {
+      "number": 49,
+      "feature": "F05",
+      "parent": 6,
+      "milestone": 1,
+      "branch": "codex/gate-002",
+      "needs": [
+        "GATE-001",
+        "BASE-002"
+      ],
+      "allowed": [
+        "server/services/director/gate.py",
+        "tests/integration/server/director/test_gate.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/gate.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_gate.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_gate.py",
+        "uv run python -m pytest -q tests/unit/lib/generation/test_batch_admission.py",
+        "python3 tools/dramaline/scope.py --task GATE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "GATE-003": {
+      "number": 50,
+      "feature": "F05",
+      "parent": 6,
+      "milestone": 1,
+      "branch": "codex/gate-003",
+      "needs": [
+        "GATE-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Gate.panel.tsx",
+        "frontend/src/components/studio/director/Gate.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Gate.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Gate.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Gate.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task GATE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "GATE-004": {
+      "number": 51,
+      "feature": "F05",
+      "parent": 6,
+      "milestone": 1,
+      "branch": "codex/gate-004",
+      "needs": [
+        "GATE-003",
+        "BASE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_gate_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_gate_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_gate_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/generation/test_batch_admission.py",
+        "python3 tools/dramaline/scope.py --task GATE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "STYLE-001": {
+      "number": 52,
+      "feature": "F06",
+      "parent": 7,
+      "milestone": 2,
+      "branch": "codex/style-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/style.py",
+        "tests/unit/lib/director/test_style.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/style.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_style.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_style.py",
+        "uv run python -m pytest -q tests/unit/lib/artifacts/test_asset_sheet_generation_input.py",
+        "python3 tools/dramaline/scope.py --task STYLE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "STYLE-002": {
+      "number": 53,
+      "feature": "F06",
+      "parent": 7,
+      "milestone": 2,
+      "branch": "codex/style-002",
+      "needs": [
+        "STYLE-001",
+        "STORY-002",
+        "GATE-002",
+        "FRAME-002",
+        "COST-002"
+      ],
+      "allowed": [
+        "server/services/director/style.py",
+        "tests/integration/server/director/test_style.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/style.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_style.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_style.py",
+        "uv run python -m pytest -q tests/unit/lib/artifacts/test_asset_sheet_generation_input.py",
+        "python3 tools/dramaline/scope.py --task STYLE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "STYLE-003": {
+      "number": 54,
+      "feature": "F06",
+      "parent": 7,
+      "milestone": 2,
+      "branch": "codex/style-003",
+      "needs": [
+        "STYLE-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Style.panel.tsx",
+        "frontend/src/components/studio/director/Style.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Style.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Style.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Style.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task STYLE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "STYLE-004": {
+      "number": 55,
+      "feature": "F06",
+      "parent": 7,
+      "milestone": 2,
+      "branch": "codex/style-004",
+      "needs": [
+        "STYLE-003",
+        "STORY-004",
+        "GATE-004",
+        "FRAME-004",
+        "COST-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_style_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_style_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_style_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/artifacts/test_asset_sheet_generation_input.py",
+        "python3 tools/dramaline/scope.py --task STYLE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-001": {
+      "number": 56,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-001",
+      "needs": [
+        "STORY-001"
+      ],
+      "allowed": [
+        "lib/director/cast_source.py",
+        "tests/unit/lib/director/test_cast_source.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/cast_source.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_cast_source.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_cast_source.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "CAST-002": {
+      "number": 57,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-002",
+      "needs": [
+        "BASE-002",
+        "CAST-001"
+      ],
+      "allowed": [
+        "server/services/director/cast_store.py",
+        "tests/integration/server/director/test_cast_store.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/cast_store.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_cast_store.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_store.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-003": {
+      "number": 58,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-003",
+      "needs": [
+        "CAST-001",
+        "STYLE-001"
+      ],
+      "allowed": [
+        "lib/director/cast_request.py",
+        "tests/unit/lib/director/test_cast_request.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/cast_request.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_cast_request.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_cast_request.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "CAST-004": {
+      "number": 59,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-004",
+      "needs": [
+        "CAST-002",
+        "CAST-003",
+        "STYLE-002"
+      ],
+      "allowed": [
+        "server/services/director/cast_submit.py",
+        "tests/integration/server/director/test_cast_submit.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/cast_submit.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_cast_submit.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_submit.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-005": {
+      "number": 60,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-005",
+      "needs": [
+        "CAST-002"
+      ],
+      "allowed": [
+        "server/services/director/cast_query.py",
+        "tests/integration/server/director/test_cast_query.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/cast_query.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_cast_query.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_query.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-005 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-006": {
+      "number": 61,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-006",
+      "needs": [
+        "CAST-004",
+        "CAST-005"
+      ],
+      "allowed": [
+        "server/services/director/cast_retry.py",
+        "tests/integration/server/director/test_cast_retry.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/cast_retry.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_cast_retry.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_retry.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-006 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-007": {
+      "number": 62,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-007",
+      "needs": [
+        "CAST-005",
+        "CAST-004"
+      ],
+      "allowed": [
+        "server/services/director/cast_select.py",
+        "tests/integration/server/director/test_cast_select.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/cast_select.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_cast_select.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_select.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-007 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-008": {
+      "number": 63,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-008",
+      "needs": [],
+      "allowed": [
+        "frontend/src/components/studio/assets/CastingCandidateGallery.tsx",
+        "frontend/src/components/studio/assets/CastingCandidateGallery.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/assets/CastingCandidateGallery.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/assets/CastingCandidateGallery.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/assets/CastingCandidateGallery.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task CAST-008 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "CAST-009": {
+      "number": 64,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-009",
+      "needs": [
+        "CAST-008"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/assets/CastingCompare.tsx",
+        "frontend/src/components/studio/assets/CastingCompare.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/assets/CastingCompare.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/assets/CastingCompare.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/assets/CastingCompare.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task CAST-009 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "CAST-010": {
+      "number": 65,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-010",
+      "needs": [
+        "CAST-006",
+        "CAST-007",
+        "CAST-009",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/assets/AssetStage.tsx",
+        "frontend/src/components/studio/director/Cast.panel.tsx",
+        "server/services/director/cast.py",
+        "frontend/src/components/studio/director/Cast.panel.test.tsx",
+        "tests/integration/server/director/test_cast_api.py"
+      ],
+      "modify": [
+        "frontend/src/components/studio/assets/AssetStage.tsx"
+      ],
+      "create": [
+        "frontend/src/components/studio/director/Cast.panel.tsx",
+        "server/services/director/cast.py"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Cast.panel.test.tsx",
+        "tests/integration/server/director/test_cast_api.py"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Cast.panel.test.tsx",
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_api.py",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task CAST-010 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-011": {
+      "number": 66,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-011",
+      "needs": [
+        "CAST-010"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Cast.panel.tsx",
+        "frontend/src/components/studio/assets/CastingImpact.tsx",
+        "frontend/src/components/studio/assets/CastingImpact.test.tsx"
+      ],
+      "modify": [
+        "frontend/src/components/studio/director/Cast.panel.tsx"
+      ],
+      "create": [
+        "frontend/src/components/studio/assets/CastingImpact.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/assets/CastingImpact.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/assets/CastingImpact.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task CAST-011 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "CAST-012": {
+      "number": 67,
+      "feature": "F07",
+      "parent": 8,
+      "milestone": 2,
+      "branch": "codex/cast-012",
+      "needs": [
+        "CAST-011",
+        "STYLE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_cast_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_cast_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cast_flow.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task CAST-012 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "LOOK-001": {
+      "number": 68,
+      "feature": "F08",
+      "parent": 9,
+      "milestone": 2,
+      "branch": "codex/look-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/look.py",
+        "tests/unit/lib/director/test_look.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/look.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_look.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_look.py",
+        "uv run python -m pytest -q tests/integration/server/services/tasks/test_asset_sheet_generation_input_currency.py",
+        "python3 tools/dramaline/scope.py --task LOOK-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "LOOK-002": {
+      "number": 69,
+      "feature": "F08",
+      "parent": 9,
+      "milestone": 2,
+      "branch": "codex/look-002",
+      "needs": [
+        "LOOK-001",
+        "CAST-010"
+      ],
+      "allowed": [
+        "server/services/director/look.py",
+        "tests/integration/server/director/test_look.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/look.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_look.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_look.py",
+        "uv run python -m pytest -q tests/integration/server/services/tasks/test_asset_sheet_generation_input_currency.py",
+        "python3 tools/dramaline/scope.py --task LOOK-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "LOOK-003": {
+      "number": 70,
+      "feature": "F08",
+      "parent": 9,
+      "milestone": 2,
+      "branch": "codex/look-003",
+      "needs": [
+        "LOOK-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Look.panel.tsx",
+        "frontend/src/components/studio/director/Look.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Look.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Look.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Look.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task LOOK-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "LOOK-004": {
+      "number": 71,
+      "feature": "F08",
+      "parent": 9,
+      "milestone": 2,
+      "branch": "codex/look-004",
+      "needs": [
+        "LOOK-003",
+        "CAST-012"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_look_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_look_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_look_flow.py",
+        "uv run python -m pytest -q tests/integration/server/services/tasks/test_asset_sheet_generation_input_currency.py",
+        "python3 tools/dramaline/scope.py --task LOOK-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "WARD-001": {
+      "number": 72,
+      "feature": "F09",
+      "parent": 10,
+      "milestone": 2,
+      "branch": "codex/ward-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/ward.py",
+        "tests/unit/lib/director/test_ward.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/ward.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_ward.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_ward.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task WARD-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "WARD-002": {
+      "number": 73,
+      "feature": "F09",
+      "parent": 10,
+      "milestone": 2,
+      "branch": "codex/ward-002",
+      "needs": [
+        "WARD-001",
+        "LOOK-002"
+      ],
+      "allowed": [
+        "server/services/director/ward.py",
+        "tests/integration/server/director/test_ward.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/ward.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_ward.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_ward.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task WARD-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "WARD-003": {
+      "number": 74,
+      "feature": "F09",
+      "parent": 10,
+      "milestone": 2,
+      "branch": "codex/ward-003",
+      "needs": [
+        "WARD-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Ward.panel.tsx",
+        "frontend/src/components/studio/director/Ward.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Ward.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Ward.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Ward.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task WARD-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "WARD-004": {
+      "number": 75,
+      "feature": "F09",
+      "parent": 10,
+      "milestone": 2,
+      "branch": "codex/ward-004",
+      "needs": [
+        "WARD-003",
+        "LOOK-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_ward_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_ward_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_ward_flow.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_character_derivative_sheet_api.py",
+        "python3 tools/dramaline/scope.py --task WARD-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "SET-001": {
+      "number": 76,
+      "feature": "F10",
+      "parent": 11,
+      "milestone": 2,
+      "branch": "codex/set-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/set.py",
+        "tests/unit/lib/director/test_set.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/set.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_set.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_set.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_asset_sheets_router.py",
+        "python3 tools/dramaline/scope.py --task SET-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "SET-002": {
+      "number": 77,
+      "feature": "F10",
+      "parent": 11,
+      "milestone": 2,
+      "branch": "codex/set-002",
+      "needs": [
+        "SET-001",
+        "STYLE-002"
+      ],
+      "allowed": [
+        "server/services/director/set.py",
+        "tests/integration/server/director/test_set.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/set.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_set.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_set.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_asset_sheets_router.py",
+        "python3 tools/dramaline/scope.py --task SET-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "SET-003": {
+      "number": 78,
+      "feature": "F10",
+      "parent": 11,
+      "milestone": 2,
+      "branch": "codex/set-003",
+      "needs": [
+        "SET-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Set.panel.tsx",
+        "frontend/src/components/studio/director/Set.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Set.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Set.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Set.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task SET-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "SET-004": {
+      "number": 79,
+      "feature": "F10",
+      "parent": 11,
+      "milestone": 2,
+      "branch": "codex/set-004",
+      "needs": [
+        "SET-003",
+        "STYLE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_set_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_set_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_set_flow.py",
+        "uv run python -m pytest -q tests/integration/server/routers/assets/test_asset_sheets_router.py",
+        "python3 tools/dramaline/scope.py --task SET-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "PROP-001": {
+      "number": 80,
+      "feature": "F11",
+      "parent": 12,
+      "milestone": 2,
+      "branch": "codex/prop-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/prop.py",
+        "tests/unit/lib/director/test_prop.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/prop.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_prop.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_prop.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_batch_edit.py",
+        "python3 tools/dramaline/scope.py --task PROP-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PROP-002": {
+      "number": 81,
+      "feature": "F11",
+      "parent": 12,
+      "milestone": 2,
+      "branch": "codex/prop-002",
+      "needs": [
+        "PROP-001",
+        "SET-002"
+      ],
+      "allowed": [
+        "server/services/director/prop.py",
+        "tests/integration/server/director/test_prop.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/prop.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_prop.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_prop.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_batch_edit.py",
+        "python3 tools/dramaline/scope.py --task PROP-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "PROP-003": {
+      "number": 82,
+      "feature": "F11",
+      "parent": 12,
+      "milestone": 2,
+      "branch": "codex/prop-003",
+      "needs": [
+        "PROP-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Prop.panel.tsx",
+        "frontend/src/components/studio/director/Prop.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Prop.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Prop.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Prop.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task PROP-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PROP-004": {
+      "number": 83,
+      "feature": "F11",
+      "parent": 12,
+      "milestone": 2,
+      "branch": "codex/prop-004",
+      "needs": [
+        "PROP-003",
+        "SET-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_prop_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_prop_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_prop_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_batch_edit.py",
+        "python3 tools/dramaline/scope.py --task PROP-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "VOICE-001": {
+      "number": 84,
+      "feature": "F12",
+      "parent": 13,
+      "milestone": 2,
+      "branch": "codex/voice-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/voice.py",
+        "tests/unit/lib/director/test_voice.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/voice.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_voice.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_voice.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_voice_sample_accounting.py",
+        "python3 tools/dramaline/scope.py --task VOICE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "VOICE-002": {
+      "number": 85,
+      "feature": "F12",
+      "parent": 13,
+      "milestone": 2,
+      "branch": "codex/voice-002",
+      "needs": [
+        "VOICE-001",
+        "CAST-010"
+      ],
+      "allowed": [
+        "server/services/director/voice.py",
+        "tests/integration/server/director/test_voice.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/voice.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_voice.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_voice.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_voice_sample_accounting.py",
+        "python3 tools/dramaline/scope.py --task VOICE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "VOICE-003": {
+      "number": 86,
+      "feature": "F12",
+      "parent": 13,
+      "milestone": 2,
+      "branch": "codex/voice-003",
+      "needs": [
+        "VOICE-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Voice.panel.tsx",
+        "frontend/src/components/studio/director/Voice.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Voice.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Voice.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Voice.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task VOICE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "VOICE-004": {
+      "number": 87,
+      "feature": "F12",
+      "parent": 13,
+      "milestone": 2,
+      "branch": "codex/voice-004",
+      "needs": [
+        "VOICE-003",
+        "CAST-012"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_voice_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_voice_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_voice_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_voice_sample_accounting.py",
+        "python3 tools/dramaline/scope.py --task VOICE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "SHOT-001": {
+      "number": 88,
+      "feature": "F13",
+      "parent": 14,
+      "milestone": 3,
+      "branch": "codex/shot-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/shot.py",
+        "tests/unit/lib/director/test_shot.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/shot.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_shot.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_shot.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_writer.py",
+        "python3 tools/dramaline/scope.py --task SHOT-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "SHOT-002": {
+      "number": 89,
+      "feature": "F13",
+      "parent": 14,
+      "milestone": 3,
+      "branch": "codex/shot-002",
+      "needs": [
+        "SHOT-001",
+        "BEAT-002",
+        "LOOK-002"
+      ],
+      "allowed": [
+        "server/services/director/shot.py",
+        "tests/integration/server/director/test_shot.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/shot.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_shot.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_shot.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_writer.py",
+        "python3 tools/dramaline/scope.py --task SHOT-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "SHOT-003": {
+      "number": 90,
+      "feature": "F13",
+      "parent": 14,
+      "milestone": 3,
+      "branch": "codex/shot-003",
+      "needs": [
+        "SHOT-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Shot.panel.tsx",
+        "frontend/src/components/studio/director/Shot.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Shot.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Shot.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Shot.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task SHOT-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "SHOT-004": {
+      "number": 91,
+      "feature": "F13",
+      "parent": 14,
+      "milestone": 3,
+      "branch": "codex/shot-004",
+      "needs": [
+        "SHOT-003",
+        "BEAT-004",
+        "LOOK-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_shot_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_shot_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_shot_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/script/test_script_writer.py",
+        "python3 tools/dramaline/scope.py --task SHOT-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "FRAME-001": {
+      "number": 92,
+      "feature": "F14",
+      "parent": 15,
+      "milestone": 3,
+      "branch": "codex/frame-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/frame.py",
+        "tests/unit/lib/director/test_frame.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/frame.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_frame.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_frame.py",
+        "uv run python -m pytest -q tests/unit/lib/final_cut/test_render_plan.py",
+        "python3 tools/dramaline/scope.py --task FRAME-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "FRAME-002": {
+      "number": 93,
+      "feature": "F14",
+      "parent": 15,
+      "milestone": 3,
+      "branch": "codex/frame-002",
+      "needs": [
+        "FRAME-001",
+        "BASE-002"
+      ],
+      "allowed": [
+        "server/services/director/frame.py",
+        "tests/integration/server/director/test_frame.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/frame.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_frame.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_frame.py",
+        "uv run python -m pytest -q tests/unit/lib/final_cut/test_render_plan.py",
+        "python3 tools/dramaline/scope.py --task FRAME-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "FRAME-003": {
+      "number": 94,
+      "feature": "F14",
+      "parent": 15,
+      "milestone": 3,
+      "branch": "codex/frame-003",
+      "needs": [
+        "FRAME-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Frame.panel.tsx",
+        "frontend/src/components/studio/director/Frame.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Frame.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Frame.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Frame.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task FRAME-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "FRAME-004": {
+      "number": 95,
+      "feature": "F14",
+      "parent": 15,
+      "milestone": 3,
+      "branch": "codex/frame-004",
+      "needs": [
+        "FRAME-003",
+        "BASE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_frame_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_frame_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_frame_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/final_cut/test_render_plan.py",
+        "python3 tools/dramaline/scope.py --task FRAME-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "AXIS-001": {
+      "number": 96,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/space.py",
+        "tests/unit/lib/director/test_space.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/space.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_space.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_space.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-002": {
+      "number": 97,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-002",
+      "needs": [
+        "AXIS-001",
+        "SET-001",
+        "SHOT-001"
+      ],
+      "allowed": [
+        "lib/director/layout.py",
+        "tests/unit/lib/director/test_layout.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/layout.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_layout.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_layout.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-003": {
+      "number": 98,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-003",
+      "needs": [
+        "AXIS-001",
+        "PROP-001"
+      ],
+      "allowed": [
+        "lib/director/blocking.py",
+        "tests/unit/lib/director/test_blocking.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/blocking.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_blocking.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_blocking.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-004": {
+      "number": 99,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-004",
+      "needs": [
+        "AXIS-001",
+        "SHOT-001"
+      ],
+      "allowed": [
+        "lib/director/camera.py",
+        "tests/unit/lib/director/test_camera.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/camera.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_camera.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_camera.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-005": {
+      "number": 100,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-005",
+      "needs": [
+        "AXIS-004",
+        "FRAME-001"
+      ],
+      "allowed": [
+        "lib/director/projection.py",
+        "tests/unit/lib/director/test_projection.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/projection.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_projection.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_projection.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-005 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-006": {
+      "number": 101,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-006",
+      "needs": [
+        "AXIS-003",
+        "AXIS-004"
+      ],
+      "allowed": [
+        "lib/director/axis_side.py",
+        "tests/unit/lib/director/test_axis_side.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/axis_side.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_axis_side.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_axis_side.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-006 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-007": {
+      "number": 102,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-007",
+      "needs": [
+        "AXIS-003",
+        "AXIS-005"
+      ],
+      "allowed": [
+        "lib/director/occlusion.py",
+        "tests/unit/lib/director/test_occlusion.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/occlusion.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_occlusion.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_occlusion.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-007 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-008": {
+      "number": 103,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-008",
+      "needs": [
+        "AXIS-006",
+        "AXIS-007"
+      ],
+      "allowed": [
+        "lib/director/continuity.py",
+        "tests/unit/lib/director/test_continuity.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/continuity.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_continuity.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_continuity.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-008 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-009": {
+      "number": 104,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-009",
+      "needs": [
+        "AXIS-008"
+      ],
+      "allowed": [
+        "lib/director/control_pack.py",
+        "tests/unit/lib/director/test_control_pack.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/control_pack.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_control_pack.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_control_pack.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-009 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-010": {
+      "number": 105,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-010",
+      "needs": [
+        "AXIS-002",
+        "AXIS-009",
+        "SHOT-002",
+        "PROP-002"
+      ],
+      "allowed": [
+        "server/services/director/axis.py",
+        "tests/integration/server/director/test_axis.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/axis.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_axis.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_axis.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-010 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "AXIS-011": {
+      "number": 106,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-011",
+      "needs": [
+        "AXIS-002",
+        "AXIS-003",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/FloorPlan.tsx",
+        "frontend/src/components/studio/director/FloorPlan.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/FloorPlan.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/FloorPlan.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/FloorPlan.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task AXIS-011 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-012": {
+      "number": 107,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-012",
+      "needs": [
+        "AXIS-009",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Viewfinder.tsx",
+        "frontend/src/components/studio/director/Viewfinder.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Viewfinder.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Viewfinder.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Viewfinder.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task AXIS-012 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "AXIS-013": {
+      "number": 108,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-013",
+      "needs": [
+        "AXIS-010",
+        "AXIS-011",
+        "AXIS-012"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/shots/ShotInspector.tsx",
+        "frontend/src/components/studio/director/Axis.panel.tsx",
+        "frontend/src/components/studio/director/Axis.panel.test.tsx"
+      ],
+      "modify": [
+        "frontend/src/components/studio/shots/ShotInspector.tsx"
+      ],
+      "create": [
+        "frontend/src/components/studio/director/Axis.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Axis.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Axis.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task AXIS-013 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "AXIS-014": {
+      "number": 109,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-014",
+      "needs": [
+        "AXIS-010"
+      ],
+      "allowed": [
+        "server/services/director/axis.py",
+        "server/services/director/axis_media.py",
+        "tests/integration/server/director/test_axis_media.py"
+      ],
+      "modify": [
+        "server/services/director/axis.py"
+      ],
+      "create": [
+        "server/services/director/axis_media.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_axis_media.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_axis_media.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-014 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "AXIS-015": {
+      "number": 110,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-015",
+      "needs": [
+        "AXIS-013",
+        "AXIS-014"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_axis_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_axis_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_axis_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-015 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "AXIS-016": {
+      "number": 111,
+      "feature": "F15",
+      "parent": 16,
+      "milestone": 3,
+      "branch": "codex/axis-016",
+      "needs": [
+        "AXIS-015"
+      ],
+      "allowed": [
+        "lib/director/axis_experiment.py",
+        "tests/unit/lib/director/test_axis_experiment.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/axis_experiment.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_axis_experiment.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_axis_experiment.py",
+        "uv run python -m pytest -q tests/unit/lib/script/test_script_structure_validator.py",
+        "python3 tools/dramaline/scope.py --task AXIS-016 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PACE-001": {
+      "number": 112,
+      "feature": "F16",
+      "parent": 17,
+      "milestone": 3,
+      "branch": "codex/pace-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/pace.py",
+        "tests/unit/lib/director/test_pace.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/pace.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_pace.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_pace.py",
+        "uv run python -m pytest -q tests/unit/lib/speech/test_speech_rate.py",
+        "python3 tools/dramaline/scope.py --task PACE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PACE-002": {
+      "number": 113,
+      "feature": "F16",
+      "parent": 17,
+      "milestone": 3,
+      "branch": "codex/pace-002",
+      "needs": [
+        "PACE-001",
+        "VOICE-002",
+        "SHOT-002"
+      ],
+      "allowed": [
+        "server/services/director/pace.py",
+        "tests/integration/server/director/test_pace.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/pace.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_pace.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_pace.py",
+        "uv run python -m pytest -q tests/unit/lib/speech/test_speech_rate.py",
+        "python3 tools/dramaline/scope.py --task PACE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "PACE-003": {
+      "number": 114,
+      "feature": "F16",
+      "parent": 17,
+      "milestone": 3,
+      "branch": "codex/pace-003",
+      "needs": [
+        "PACE-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Pace.panel.tsx",
+        "frontend/src/components/studio/director/Pace.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Pace.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Pace.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Pace.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task PACE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PACE-004": {
+      "number": 115,
+      "feature": "F16",
+      "parent": 17,
+      "milestone": 3,
+      "branch": "codex/pace-004",
+      "needs": [
+        "PACE-003",
+        "VOICE-004",
+        "SHOT-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_pace_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_pace_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_pace_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/speech/test_speech_rate.py",
+        "python3 tools/dramaline/scope.py --task PACE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BOARD-001": {
+      "number": 116,
+      "feature": "F17",
+      "parent": 18,
+      "milestone": 3,
+      "branch": "codex/board-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/board.py",
+        "tests/unit/lib/director/test_board.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/board.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_board.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_board.py",
+        "uv run python -m pytest -q tests/integration/lib/edit_timeline/test_service_edit.py",
+        "python3 tools/dramaline/scope.py --task BOARD-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "BOARD-002": {
+      "number": 117,
+      "feature": "F17",
+      "parent": 18,
+      "milestone": 3,
+      "branch": "codex/board-002",
+      "needs": [
+        "BOARD-001",
+        "WARD-002",
+        "AXIS-014",
+        "PACE-002"
+      ],
+      "allowed": [
+        "server/services/director/board.py",
+        "tests/integration/server/director/test_board.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/board.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_board.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_board.py",
+        "uv run python -m pytest -q tests/integration/lib/edit_timeline/test_service_edit.py",
+        "python3 tools/dramaline/scope.py --task BOARD-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BOARD-003": {
+      "number": 118,
+      "feature": "F17",
+      "parent": 18,
+      "milestone": 3,
+      "branch": "codex/board-003",
+      "needs": [
+        "BOARD-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Board.panel.tsx",
+        "frontend/src/components/studio/director/Board.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Board.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Board.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Board.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task BOARD-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "BOARD-004": {
+      "number": 119,
+      "feature": "F17",
+      "parent": 18,
+      "milestone": 3,
+      "branch": "codex/board-004",
+      "needs": [
+        "BOARD-003",
+        "WARD-004",
+        "AXIS-016",
+        "PACE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_board_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_board_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_board_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/edit_timeline/test_service_edit.py",
+        "python3 tools/dramaline/scope.py --task BOARD-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "MODEL-001": {
+      "number": 120,
+      "feature": "F18",
+      "parent": 19,
+      "milestone": 4,
+      "branch": "codex/model-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/model.py",
+        "tests/unit/lib/director/test_model.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/model.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_model.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_model.py",
+        "uv run python -m pytest -q tests/integration/server/routers/providers/test_provider_models_api.py",
+        "python3 tools/dramaline/scope.py --task MODEL-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "MODEL-002": {
+      "number": 121,
+      "feature": "F18",
+      "parent": 19,
+      "milestone": 4,
+      "branch": "codex/model-002",
+      "needs": [
+        "MODEL-001",
+        "BASE-002"
+      ],
+      "allowed": [
+        "server/services/director/model.py",
+        "tests/integration/server/director/test_model.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/model.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_model.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_model.py",
+        "uv run python -m pytest -q tests/integration/server/routers/providers/test_provider_models_api.py",
+        "python3 tools/dramaline/scope.py --task MODEL-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "MODEL-003": {
+      "number": 122,
+      "feature": "F18",
+      "parent": 19,
+      "milestone": 4,
+      "branch": "codex/model-003",
+      "needs": [
+        "MODEL-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Model.panel.tsx",
+        "frontend/src/components/studio/director/Model.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Model.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Model.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Model.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task MODEL-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "MODEL-004": {
+      "number": 123,
+      "feature": "F18",
+      "parent": 19,
+      "milestone": 4,
+      "branch": "codex/model-004",
+      "needs": [
+        "MODEL-003",
+        "BASE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_model_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_model_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_model_flow.py",
+        "uv run python -m pytest -q tests/integration/server/routers/providers/test_provider_models_api.py",
+        "python3 tools/dramaline/scope.py --task MODEL-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "ROUTE-001": {
+      "number": 124,
+      "feature": "F19",
+      "parent": 20,
+      "milestone": 4,
+      "branch": "codex/route-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/route.py",
+        "tests/unit/lib/director/test_route.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/route.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_route.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_route.py",
+        "uv run python -m pytest -q tests/integration/lib/script/reference_video/test_reference_unit_request_projection.py",
+        "python3 tools/dramaline/scope.py --task ROUTE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "ROUTE-002": {
+      "number": 125,
+      "feature": "F19",
+      "parent": 20,
+      "milestone": 4,
+      "branch": "codex/route-002",
+      "needs": [
+        "ROUTE-001",
+        "AXIS-014"
+      ],
+      "allowed": [
+        "server/services/director/route.py",
+        "tests/integration/server/director/test_route.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/route.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_route.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_route.py",
+        "uv run python -m pytest -q tests/integration/lib/script/reference_video/test_reference_unit_request_projection.py",
+        "python3 tools/dramaline/scope.py --task ROUTE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "ROUTE-003": {
+      "number": 126,
+      "feature": "F19",
+      "parent": 20,
+      "milestone": 4,
+      "branch": "codex/route-003",
+      "needs": [
+        "ROUTE-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Route.panel.tsx",
+        "frontend/src/components/studio/director/Route.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Route.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Route.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Route.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task ROUTE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "ROUTE-004": {
+      "number": 127,
+      "feature": "F19",
+      "parent": 20,
+      "milestone": 4,
+      "branch": "codex/route-004",
+      "needs": [
+        "ROUTE-003",
+        "SHOT-004",
+        "AXIS-016"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_route_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_route_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_route_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/script/reference_video/test_reference_unit_request_projection.py",
+        "python3 tools/dramaline/scope.py --task ROUTE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "COST-001": {
+      "number": 128,
+      "feature": "F20",
+      "parent": 21,
+      "milestone": 4,
+      "branch": "codex/cost-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/cost.py",
+        "tests/unit/lib/director/test_cost.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/cost.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_cost.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_cost.py",
+        "uv run python -m pytest -q tests/integration/lib/billing/test_ledger.py",
+        "python3 tools/dramaline/scope.py --task COST-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "COST-002": {
+      "number": 129,
+      "feature": "F20",
+      "parent": 21,
+      "milestone": 4,
+      "branch": "codex/cost-002",
+      "needs": [
+        "COST-001",
+        "MODEL-002"
+      ],
+      "allowed": [
+        "server/services/director/cost.py",
+        "tests/integration/server/director/test_cost.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/cost.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_cost.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cost.py",
+        "uv run python -m pytest -q tests/integration/lib/billing/test_ledger.py",
+        "python3 tools/dramaline/scope.py --task COST-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "COST-003": {
+      "number": 130,
+      "feature": "F20",
+      "parent": 21,
+      "milestone": 4,
+      "branch": "codex/cost-003",
+      "needs": [
+        "COST-002",
+        "BASE-003"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Cost.panel.tsx",
+        "frontend/src/components/studio/director/Cost.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Cost.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Cost.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Cost.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task COST-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "COST-004": {
+      "number": 131,
+      "feature": "F20",
+      "parent": 21,
+      "milestone": 4,
+      "branch": "codex/cost-004",
+      "needs": [
+        "COST-003",
+        "MODEL-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_cost_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_cost_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_cost_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/billing/test_ledger.py",
+        "python3 tools/dramaline/scope.py --task COST-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "PILOT-001": {
+      "number": 132,
+      "feature": "F21",
+      "parent": 22,
+      "milestone": 4,
+      "branch": "codex/pilot-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/pilot.py",
+        "tests/unit/lib/director/test_pilot.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/pilot.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_pilot.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_pilot.py",
+        "uv run python -m pytest -q tests/integration/server/services/media/test_batch_submission.py",
+        "python3 tools/dramaline/scope.py --task PILOT-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PILOT-002": {
+      "number": 133,
+      "feature": "F21",
+      "parent": 22,
+      "milestone": 4,
+      "branch": "codex/pilot-002",
+      "needs": [
+        "PILOT-001",
+        "BOARD-002",
+        "ROUTE-002"
+      ],
+      "allowed": [
+        "server/services/director/pilot.py",
+        "tests/integration/server/director/test_pilot.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/pilot.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_pilot.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_pilot.py",
+        "uv run python -m pytest -q tests/integration/server/services/media/test_batch_submission.py",
+        "python3 tools/dramaline/scope.py --task PILOT-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "PILOT-003": {
+      "number": 134,
+      "feature": "F21",
+      "parent": 22,
+      "milestone": 4,
+      "branch": "codex/pilot-003",
+      "needs": [
+        "PILOT-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Pilot.panel.tsx",
+        "frontend/src/components/studio/director/Pilot.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Pilot.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Pilot.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Pilot.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task PILOT-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "PILOT-004": {
+      "number": 135,
+      "feature": "F21",
+      "parent": 22,
+      "milestone": 4,
+      "branch": "codex/pilot-004",
+      "needs": [
+        "PILOT-003",
+        "BOARD-004",
+        "ROUTE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_pilot_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_pilot_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_pilot_flow.py",
+        "uv run python -m pytest -q tests/integration/server/services/media/test_batch_submission.py",
+        "python3 tools/dramaline/scope.py --task PILOT-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "RESUME-001": {
+      "number": 136,
+      "feature": "F22",
+      "parent": 23,
+      "milestone": 4,
+      "branch": "codex/resume-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/resume.py",
+        "tests/unit/lib/director/test_resume.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/resume.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_resume.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_resume.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_restart_recovery.py",
+        "python3 tools/dramaline/scope.py --task RESUME-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "RESUME-002": {
+      "number": 137,
+      "feature": "F22",
+      "parent": 23,
+      "milestone": 4,
+      "branch": "codex/resume-002",
+      "needs": [
+        "RESUME-001",
+        "PILOT-002"
+      ],
+      "allowed": [
+        "server/services/director/resume.py",
+        "tests/integration/server/director/test_resume.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/resume.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_resume.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_resume.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_restart_recovery.py",
+        "python3 tools/dramaline/scope.py --task RESUME-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "RESUME-003": {
+      "number": 138,
+      "feature": "F22",
+      "parent": 23,
+      "milestone": 4,
+      "branch": "codex/resume-003",
+      "needs": [
+        "RESUME-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Resume.panel.tsx",
+        "frontend/src/components/studio/director/Resume.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Resume.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Resume.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Resume.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task RESUME-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "RESUME-004": {
+      "number": 139,
+      "feature": "F22",
+      "parent": 23,
+      "milestone": 4,
+      "branch": "codex/resume-004",
+      "needs": [
+        "RESUME-003",
+        "PILOT-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_resume_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_resume_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_resume_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_restart_recovery.py",
+        "python3 tools/dramaline/scope.py --task RESUME-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "TAKE-001": {
+      "number": 140,
+      "feature": "F23",
+      "parent": 24,
+      "milestone": 4,
+      "branch": "codex/take-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/take.py",
+        "tests/unit/lib/director/test_take.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/take.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_take.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_take.py",
+        "uv run python -m pytest -q tests/integration/server/services/currency/test_artifact_version_restore.py",
+        "python3 tools/dramaline/scope.py --task TAKE-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "TAKE-002": {
+      "number": 141,
+      "feature": "F23",
+      "parent": 24,
+      "milestone": 4,
+      "branch": "codex/take-002",
+      "needs": [
+        "TAKE-001",
+        "RESUME-002"
+      ],
+      "allowed": [
+        "server/services/director/take.py",
+        "tests/integration/server/director/test_take.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/take.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_take.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_take.py",
+        "uv run python -m pytest -q tests/integration/server/services/currency/test_artifact_version_restore.py",
+        "python3 tools/dramaline/scope.py --task TAKE-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "TAKE-003": {
+      "number": 142,
+      "feature": "F23",
+      "parent": 24,
+      "milestone": 4,
+      "branch": "codex/take-003",
+      "needs": [
+        "TAKE-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Take.panel.tsx",
+        "frontend/src/components/studio/director/Take.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Take.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Take.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Take.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task TAKE-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "TAKE-004": {
+      "number": 143,
+      "feature": "F23",
+      "parent": 24,
+      "milestone": 4,
+      "branch": "codex/take-004",
+      "needs": [
+        "TAKE-003",
+        "RESUME-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_take_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_take_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_take_flow.py",
+        "uv run python -m pytest -q tests/integration/server/services/currency/test_artifact_version_restore.py",
+        "python3 tools/dramaline/scope.py --task TAKE-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "VISION-001": {
+      "number": 144,
+      "feature": "F24",
+      "parent": 25,
+      "milestone": 5,
+      "branch": "codex/vision-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/vision.py",
+        "tests/unit/lib/director/test_vision.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/vision.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_vision.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_vision.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_final_cut.py",
+        "python3 tools/dramaline/scope.py --task VISION-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "VISION-002": {
+      "number": 145,
+      "feature": "F24",
+      "parent": 25,
+      "milestone": 5,
+      "branch": "codex/vision-002",
+      "needs": [
+        "VISION-001",
+        "TAKE-002"
+      ],
+      "allowed": [
+        "server/services/director/vision.py",
+        "tests/integration/server/director/test_vision.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/vision.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_vision.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_vision.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_final_cut.py",
+        "python3 tools/dramaline/scope.py --task VISION-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "VISION-003": {
+      "number": 146,
+      "feature": "F24",
+      "parent": 25,
+      "milestone": 5,
+      "branch": "codex/vision-003",
+      "needs": [
+        "VISION-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Vision.panel.tsx",
+        "frontend/src/components/studio/director/Vision.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Vision.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Vision.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Vision.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task VISION-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "VISION-004": {
+      "number": 147,
+      "feature": "F24",
+      "parent": 25,
+      "milestone": 5,
+      "branch": "codex/vision-004",
+      "needs": [
+        "VISION-003",
+        "TAKE-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_vision_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_vision_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_vision_flow.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_final_cut.py",
+        "python3 tools/dramaline/scope.py --task VISION-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "RANK-001": {
+      "number": 148,
+      "feature": "F25",
+      "parent": 26,
+      "milestone": 5,
+      "branch": "codex/rank-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/rank.py",
+        "tests/unit/lib/director/test_rank.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/rank.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_rank.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_rank.py",
+        "uv run python -m pytest -q tests/unit/lib/artifacts/test_version_manager.py",
+        "python3 tools/dramaline/scope.py --task RANK-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "RANK-002": {
+      "number": 149,
+      "feature": "F25",
+      "parent": 26,
+      "milestone": 5,
+      "branch": "codex/rank-002",
+      "needs": [
+        "RANK-001",
+        "VISION-002"
+      ],
+      "allowed": [
+        "server/services/director/rank.py",
+        "tests/integration/server/director/test_rank.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/rank.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_rank.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_rank.py",
+        "uv run python -m pytest -q tests/unit/lib/artifacts/test_version_manager.py",
+        "python3 tools/dramaline/scope.py --task RANK-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "RANK-003": {
+      "number": 150,
+      "feature": "F25",
+      "parent": 26,
+      "milestone": 5,
+      "branch": "codex/rank-003",
+      "needs": [
+        "RANK-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Rank.panel.tsx",
+        "frontend/src/components/studio/director/Rank.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Rank.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Rank.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Rank.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task RANK-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "RANK-004": {
+      "number": 151,
+      "feature": "F25",
+      "parent": 26,
+      "milestone": 5,
+      "branch": "codex/rank-004",
+      "needs": [
+        "RANK-003",
+        "VISION-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_rank_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_rank_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_rank_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/artifacts/test_version_manager.py",
+        "python3 tools/dramaline/scope.py --task RANK-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "REPAIR-001": {
+      "number": 152,
+      "feature": "F26",
+      "parent": 27,
+      "milestone": 5,
+      "branch": "codex/repair-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/repair.py",
+        "tests/unit/lib/director/test_repair.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/repair.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_repair.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_repair.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_generation_queue_batches.py",
+        "python3 tools/dramaline/scope.py --task REPAIR-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "REPAIR-002": {
+      "number": 153,
+      "feature": "F26",
+      "parent": 27,
+      "milestone": 5,
+      "branch": "codex/repair-002",
+      "needs": [
+        "REPAIR-001",
+        "RANK-002"
+      ],
+      "allowed": [
+        "server/services/director/repair.py",
+        "tests/integration/server/director/test_repair.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/repair.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_repair.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_repair.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_generation_queue_batches.py",
+        "python3 tools/dramaline/scope.py --task REPAIR-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "REPAIR-003": {
+      "number": 154,
+      "feature": "F26",
+      "parent": 27,
+      "milestone": 5,
+      "branch": "codex/repair-003",
+      "needs": [
+        "REPAIR-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Repair.panel.tsx",
+        "frontend/src/components/studio/director/Repair.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Repair.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Repair.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Repair.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task REPAIR-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "REPAIR-004": {
+      "number": 155,
+      "feature": "F26",
+      "parent": 27,
+      "milestone": 5,
+      "branch": "codex/repair-004",
+      "needs": [
+        "REPAIR-003",
+        "RANK-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_repair_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_repair_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_repair_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/generation/test_generation_queue_batches.py",
+        "python3 tools/dramaline/scope.py --task REPAIR-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "DIALOG-001": {
+      "number": 156,
+      "feature": "F27",
+      "parent": 28,
+      "milestone": 5,
+      "branch": "codex/dialog-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/dialog.py",
+        "tests/unit/lib/director/test_dialog.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/dialog.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_dialog.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_dialog.py",
+        "uv run python -m pytest -q tests/unit/lib/speech/test_speech_presentation.py",
+        "python3 tools/dramaline/scope.py --task DIALOG-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "DIALOG-002": {
+      "number": 157,
+      "feature": "F27",
+      "parent": 28,
+      "milestone": 5,
+      "branch": "codex/dialog-002",
+      "needs": [
+        "DIALOG-001",
+        "RESUME-002"
+      ],
+      "allowed": [
+        "server/services/director/dialog.py",
+        "tests/integration/server/director/test_dialog.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/dialog.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_dialog.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_dialog.py",
+        "uv run python -m pytest -q tests/unit/lib/speech/test_speech_presentation.py",
+        "python3 tools/dramaline/scope.py --task DIALOG-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "DIALOG-003": {
+      "number": 158,
+      "feature": "F27",
+      "parent": 28,
+      "milestone": 5,
+      "branch": "codex/dialog-003",
+      "needs": [
+        "DIALOG-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Dialog.panel.tsx",
+        "frontend/src/components/studio/director/Dialog.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Dialog.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Dialog.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Dialog.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task DIALOG-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "DIALOG-004": {
+      "number": 159,
+      "feature": "F27",
+      "parent": 28,
+      "milestone": 5,
+      "branch": "codex/dialog-004",
+      "needs": [
+        "DIALOG-003",
+        "RESUME-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_dialog_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_dialog_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_dialog_flow.py",
+        "uv run python -m pytest -q tests/unit/lib/speech/test_speech_presentation.py",
+        "python3 tools/dramaline/scope.py --task DIALOG-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "MIX-001": {
+      "number": 160,
+      "feature": "F28",
+      "parent": 29,
+      "milestone": 5,
+      "branch": "codex/mix-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/mix.py",
+        "tests/unit/lib/director/test_mix.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/mix.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_mix.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_mix.py",
+        "uv run python -m pytest -q tests/integration/lib/edit_timeline/test_service_bgm.py",
+        "python3 tools/dramaline/scope.py --task MIX-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "MIX-002": {
+      "number": 161,
+      "feature": "F28",
+      "parent": 29,
+      "milestone": 5,
+      "branch": "codex/mix-002",
+      "needs": [
+        "MIX-001",
+        "DIALOG-002"
+      ],
+      "allowed": [
+        "server/services/director/mix.py",
+        "tests/integration/server/director/test_mix.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/mix.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_mix.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_mix.py",
+        "uv run python -m pytest -q tests/integration/lib/edit_timeline/test_service_bgm.py",
+        "python3 tools/dramaline/scope.py --task MIX-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "MIX-003": {
+      "number": 162,
+      "feature": "F28",
+      "parent": 29,
+      "milestone": 5,
+      "branch": "codex/mix-003",
+      "needs": [
+        "MIX-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Mix.panel.tsx",
+        "frontend/src/components/studio/director/Mix.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Mix.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Mix.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Mix.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task MIX-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "MIX-004": {
+      "number": 163,
+      "feature": "F28",
+      "parent": 29,
+      "milestone": 5,
+      "branch": "codex/mix-004",
+      "needs": [
+        "MIX-003",
+        "DIALOG-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_mix_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_mix_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_mix_flow.py",
+        "uv run python -m pytest -q tests/integration/lib/edit_timeline/test_service_bgm.py",
+        "python3 tools/dramaline/scope.py --task MIX-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "EXPORT-001": {
+      "number": 164,
+      "feature": "F29",
+      "parent": 30,
+      "milestone": 6,
+      "branch": "codex/export-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/export.py",
+        "tests/unit/lib/director/test_export.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/export.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_export.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_export.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_jianying_draft.py",
+        "python3 tools/dramaline/scope.py --task EXPORT-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "EXPORT-002": {
+      "number": 165,
+      "feature": "F29",
+      "parent": 30,
+      "milestone": 6,
+      "branch": "codex/export-002",
+      "needs": [
+        "EXPORT-001",
+        "REPAIR-002",
+        "MIX-002"
+      ],
+      "allowed": [
+        "server/services/director/export.py",
+        "tests/integration/server/director/test_export.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/export.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_export.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_export.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_jianying_draft.py",
+        "python3 tools/dramaline/scope.py --task EXPORT-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "EXPORT-003": {
+      "number": 166,
+      "feature": "F29",
+      "parent": 30,
+      "milestone": 6,
+      "branch": "codex/export-003",
+      "needs": [
+        "EXPORT-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Export.panel.tsx",
+        "frontend/src/components/studio/director/Export.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Export.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Export.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Export.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task EXPORT-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "EXPORT-004": {
+      "number": 167,
+      "feature": "F29",
+      "parent": 30,
+      "milestone": 6,
+      "branch": "codex/export-004",
+      "needs": [
+        "EXPORT-003",
+        "REPAIR-004",
+        "MIX-004"
+      ],
+      "allowed": [
+        "tests/integration/server/director/test_export_flow.py"
+      ],
+      "modify": [],
+      "create": [],
+      "tests": [
+        "tests/integration/server/director/test_export_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_export_flow.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_jianying_draft.py",
+        "python3 tools/dramaline/scope.py --task EXPORT-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BENCH-001": {
+      "number": 168,
+      "feature": "F30",
+      "parent": 31,
+      "milestone": 6,
+      "branch": "codex/bench-001",
+      "needs": [],
+      "allowed": [
+        "lib/director/bench.py",
+        "tests/unit/lib/director/test_bench.py"
+      ],
+      "modify": [],
+      "create": [
+        "lib/director/bench.py"
+      ],
+      "tests": [
+        "tests/unit/lib/director/test_bench.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/unit/lib/director/test_bench.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_final_cut.py",
+        "python3 tools/dramaline/scope.py --task BENCH-001 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "BENCH-002": {
+      "number": 169,
+      "feature": "F30",
+      "parent": 31,
+      "milestone": 6,
+      "branch": "codex/bench-002",
+      "needs": [
+        "BENCH-001",
+        "EXPORT-002",
+        "AXIS-016"
+      ],
+      "allowed": [
+        "server/services/director/bench.py",
+        "tests/integration/server/director/test_bench.py"
+      ],
+      "modify": [],
+      "create": [
+        "server/services/director/bench.py"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_bench.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_bench.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_final_cut.py",
+        "python3 tools/dramaline/scope.py --task BENCH-002 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": false
+    },
+    "BENCH-003": {
+      "number": 170,
+      "feature": "F30",
+      "parent": 31,
+      "milestone": 6,
+      "branch": "codex/bench-003",
+      "needs": [
+        "BENCH-002"
+      ],
+      "allowed": [
+        "frontend/src/components/studio/director/Bench.panel.tsx",
+        "frontend/src/components/studio/director/Bench.panel.test.tsx"
+      ],
+      "modify": [],
+      "create": [
+        "frontend/src/components/studio/director/Bench.panel.tsx"
+      ],
+      "tests": [
+        "frontend/src/components/studio/director/Bench.panel.test.tsx"
+      ],
+      "commands": [
+        "pnpm --dir frontend exec vitest run src/components/studio/director/Bench.panel.test.tsx",
+        "pnpm --dir frontend typecheck",
+        "python3 tools/dramaline/scope.py --task BENCH-003 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": false,
+      "human": false
+    },
+    "BENCH-004": {
+      "number": 171,
+      "feature": "F30",
+      "parent": 31,
+      "milestone": 6,
+      "branch": "codex/bench-004",
+      "needs": [
+        "BENCH-003",
+        "EXPORT-004"
+      ],
+      "allowed": [
+        "docs/dramaline/acceptance/real-run.md",
+        "tests/integration/server/director/test_bench_flow.py"
+      ],
+      "modify": [],
+      "create": [
+        "docs/dramaline/acceptance/real-run.md"
+      ],
+      "tests": [
+        "tests/integration/server/director/test_bench_flow.py"
+      ],
+      "commands": [
+        "uv run python -m pytest -q tests/integration/server/director/test_bench_flow.py",
+        "uv run python -m pytest -q tests/integration/server/services/presentation/test_timeline_final_cut.py",
+        "python3 tools/dramaline/scope.py --task BENCH-004 --base origin/main",
+        "uv run python scripts/gate.py --changed --full"
+      ],
+      "highRisk": true,
+      "human": true
+    }
+  }
+}

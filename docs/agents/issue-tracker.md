@@ -15,6 +15,10 @@ Spec 和 ticket 统一使用本仓库的 GitHub Issues 管理，并通过 `gh` C
 - 可认领项为未分配且带 `ready-for-agent` 的开放议题。用 `gh issue list --state open --label ready-for-agent --search "no:assignee"` 查找，开工前用 `gh issue edit <编号> --add-assignee @me` 认领。保留原分流标签。
 - 按编号读取用 `gh issue view <编号> --json number,title,body,labels,comments`。裸编号在 issue 和 PR 间共用，类型不明时先用 `gh pr view <编号>` 确认。
 
+## DramaLine 执行图
+
+总规格 #1 → 功能规格 → 执行任务。以 [任务索引](../../TASK_INDEX.md) 关联本地正文和真实 Issue。认领时同步 `in-progress`，提交草稿进入 `needs-review`。当前任务以 [模型交接](../../DEVELOPMENT.md) 的分支、范围和验收规则为准。合并后维护者用 `tools/dramaline/ready.py` 核对新解锁任务。
+
 ## 外部 PR 分流
 
 **PRs as a request surface: yes.** 外部 PR 与 issue 使用同一套分流标签。手动分流和无人值守巡检都按[巡检范围来源](triage-labels.md#巡检)核对关闭依据。

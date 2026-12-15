@@ -1,0 +1,23 @@
+{
+  "setup": "create_project",
+  "name": "legacy-drama",
+  "patch": {
+    "characters": {
+      "岚": {
+        "description": "人工保留的青衣设定"
+      }
+    },
+    "legacy_note": "旧工程的自定义值"
+  },
+  "absent": [
+    "director_v1"
+  ],
+  "expected": {
+    "revision": 0,
+    "readWrites": 0,
+    "preserveOnWrite": [
+      "legacy_note",
+      "characters.岚.description"
+    ]
+  }
+}
