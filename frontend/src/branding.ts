@@ -15,8 +15,8 @@ function normalizeBaseUrl(value: string | undefined, defaultValue: string): stri
 }
 
 export const BRAND = {
-  name: fallback(env.VITE_BRAND_NAME, "ArcReel"),
-  tagline: fallback(env.VITE_BRAND_TAGLINE, "Agent 驱动的 AI 视频创作工作台"),
+  name: fallback(env.VITE_BRAND_NAME, "DramaLine"),
+  tagline: fallback(env.VITE_BRAND_TAGLINE, "一键短剧流"),
   description: fallback(
     env.VITE_BRAND_DESCRIPTION,
     "AI 视频创作工作台，统一管理项目、脚本、分镜、视频生成与 Agent 对话。",
