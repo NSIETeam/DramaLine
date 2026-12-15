@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { episodesApi } from "@/api/episodes";
 import { refreshAfterWrite } from "@/actions/refreshAfterWrite";
 import { useAppStore } from "@/stores/app-store";
@@ -169,28 +169,21 @@ function EpisodeTitle({ episode, heading }: { episode: EpisodeMeta; heading: str
   const restoreFocusOnCommit = useRef(false);
   const label = t("studio_edit_title");
 
-  function focusTriggerIfIdle() {
-    requestAnimationFrame(() => {
-      const btn = trigger.current;
-      if (!btn || !btn.isConnected || btn.disabled) return;
-      if (document.activeElement === document.body || document.activeElement === null) {
-        btn.focus();
-      }
-    });
-  }
+  // Restore keyboard focus only after React has committed the enabled button.
+  useLayoutEffect(() => {
+    if (draft !== null || saving || !restoreFocusOnCommit.current) return;
+    restoreFocusOnCommit.current = false;
+    if (document.activeElement === document.body || document.activeElement === null) {
+      trigger.current?.focus();
+    }
+  }, [draft, saving]);
 
   async function save() {
     if (draft === null || saving) return;
-    const shouldRestoreFocus = restoreFocusOnCommit.current;
-    restoreFocusOnCommit.current = false;
     const title = draft.trim();
     setDraft(null);
-    if (title === episode.title) {
-      if (shouldRestoreFocus) focusTriggerIfIdle();
-      return;
-    }
+    if (title === episode.title) return;
     setSaving(true);
-    let reopened = false;
     try {
       await episodesApi.updateEpisodeTitle(location.project, episode.episode, title);
       if (useProjectsStore.getState().currentProjectName === location.project) {
@@ -198,11 +191,10 @@ function EpisodeTitle({ episode, heading }: { episode: EpisodeMeta; heading: str
       }
     } catch (error) {
       useAppStore.getState().pushToast(t("episode_title_update_failed", { message: errMsg(error) }), "error");
-      reopened = true;
+      restoreFocusOnCommit.current = false;
       setDraft(title);
     } finally {
       setSaving(false);
-      if (shouldRestoreFocus && !reopened) focusTriggerIfIdle();
     }
   }
 
