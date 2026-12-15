@@ -1,0 +1,57 @@
+"""生图通道图像分辨率解析，及其上的宫格档位门控。
+
+4×4 / 5×5 档只在图像分辨率档为 4K 时放行（见 ``lib.script.grid.layout.large_grid_allowed``）。
+判定必须与实际入队、费用估算共用同一份解析，否则前端预览、估价与真正生成的宫格张数会漂移，
+故三条路径都经本模块取档；同一次解析还是费用估算里两路分镜图（宫格 / 普通）的计价档来源。
+"""
+
+import logging
+
+from lib.catalog import query as catalog
+from lib.config.resolver import ConfigResolver, project_resolution
+from lib.script.grid.layout import GRID_FALLBACK_RESOLUTION, large_grid_allowed
+from lib.video_runtime.image_resolution import ImageGenerationType, ImageRuntime
+
+logger = logging.getLogger(__name__)
+
+
+async def resolve_image_resolution(
+    r: ConfigResolver, project: dict, *, bucket: ImageGenerationType = "t2i"
+) -> str | None:
+    """按本次请求的生图通道取档。解析失败时不放行大宫格。"""
+    try:
+        resolved, default_resolution = await ImageRuntime(r).read_identity(project, bucket)
+        return project_resolution(project, resolved.provider_id, resolved.model_id) or default_resolution
+    except Exception as exc:
+        logger.warning("取不到 图像分辨率档，宫格门控按未配置收紧、计价按保底档: %s", exc)
+        return None
+
+
+def grid_image_size(image_resolution: str | None, provider_id: str, model_id: str) -> str | None:
+    """宫格图下发的分辨率档，执行与估价共用：已配置取配置，未配置取 ``GRID_FALLBACK_RESOLUTION``。
+
+    模型目录给该型号声明了档位、却不含保底档时不传（``None``），由上游取默认档：
+    调用通道原样下发档位（ADR 0015），发出目录外的保底档会被上游拒绝、估价也查不到单价。
+    """
+    if image_resolution:
+        return image_resolution
+    model = catalog.get_model(provider_id, model_id, media_type="image")
+    if model is not None and model.resolutions and GRID_FALLBACK_RESOLUTION not in model.resolutions:
+        return None
+    return GRID_FALLBACK_RESOLUTION
+
+
+async def resolve_large_grid_allowed(project: dict, *, bucket: ImageGenerationType = "t2i") -> bool:
+    """自开 session 的门控入口，供 HTTP 路由与宫格提交规划使用。
+
+    已持有 :class:`ConfigResolver` session 的调用方（费用估算）改用
+    :func:`resolve_image_resolution` + ``large_grid_allowed``，不额外开 session。
+    """
+    from lib.db import async_session_factory
+
+    resolver = ConfigResolver(async_session_factory)
+    async with resolver.session() as r:
+        return large_grid_allowed(await resolve_image_resolution(r, project, bucket=bucket))
+
+
+__all__ = ["grid_image_size", "resolve_image_resolution", "resolve_large_grid_allowed"]

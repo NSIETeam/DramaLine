@@ -1,0 +1,661 @@
+/* =====================================================================
+   Studio Glass：全局主题覆盖页面和经 portal 挂在 body 上的浮层。
+
+   三层材质：
+   - 底布（surface-canvas）：页面背景。
+   - 浮岛（surface-island / surface-raised / surface-well）：台词、稿件、画面、时间线与长对话，始终不透明。
+   - 液态玻璃（glass-surface / glass-media）：只给顶栏、工具坞、浮层、Agent 面板等控制层。
+     两者自带 position: relative 以承载高光层，可用 absolute / sticky / fixed 覆盖。
+
+   深浅沿用 theme.ts 的 .dark 类；减少透明度与减弱动态由 studio-glass.ts 解析后写成
+   data-sg-transparency / data-sg-motion（值为 reduce 或 full）。
+   ===================================================================== */
+
+/* ---------- 品牌色：唯一覆盖点 ----------
+   白标只需在 :root（或 <html> 上）覆盖这一对浅 / 深主色；文字色、浅底、描边与光晕都由它派生。
+   主色上的文字色默认按浅白 / 深墨取，换成明度相近的品牌色时可一并覆盖 --sg-brand-ink-*。
+   logo 不读 token：胶片条浅色 #10A0AF、深色 #2EA8B5 写在 logo 文件里，白标时连同文件一起替换。 */
+:root {
+    --sg-brand-light: #0A6C78;
+    --sg-brand-dark: #46C2CE;
+    --sg-brand-ink-light: #FFFFFF;
+    --sg-brand-ink-dark: #04252A;
+}
+
+/* ---------- 根字号随视口缩放：默认 14，≥1700 为 15，≥2200 为 16，≥3200 为 21 ---------- */
+html[data-studio-glass] {
+    font-size: 14px;
+}
+@media (min-width: 1700px) {
+    html[data-studio-glass] { font-size: 15px; }
+}
+@media (min-width: 2200px) {
+    html[data-studio-glass] { font-size: 16px; }
+}
+
+@media (min-width: 3200px) {
+    html[data-studio-glass] { font-size: 21px; }
+}
+
+/* ---------- 与主题无关的 token ---------- */
+html[data-studio-glass] {
+    --sg-radius-island: 1.285rem;
+    --sg-radius-card: 1rem;
+    --sg-radius-control: 0.75rem;
+
+    --sg-ease-spring: cubic-bezier(.34, 1.36, .5, 1);
+    --sg-ease-out: cubic-bezier(.23, 1, .32, 1);
+    --sg-ease-drawer: cubic-bezier(.32, .72, 0, 1);
+
+    /* 画面永远放在近黑底上，保证色彩判断准确 */
+    --sg-media-bg: #0A0B0D;
+    --sg-media-ink: #F2F3F5;
+
+    /* 品牌派生：只依赖当前主题解析出的 --sg-brand */
+    --sg-brand-soft: color-mix(in oklab, var(--sg-brand) 10%, transparent);
+    --sg-brand-soft-2: color-mix(in oklab, var(--sg-brand) 18%, transparent);
+    --sg-brand-line: color-mix(in oklab, var(--sg-brand) 42%, transparent);
+    --sg-brand-glow: color-mix(in oklab, var(--sg-brand) 30%, transparent);
+}
+
+/* ---------- 浅色：雾灰底布 + 纯白浮岛 ---------- */
+html[data-studio-glass] {
+    color-scheme: light;
+
+    --sg-brand: var(--sg-brand-light);
+    --sg-brand-ink: var(--sg-brand-ink-light);
+    --sg-brand-text: var(--sg-brand-light);
+
+    --sg-canvas: #ECEEF1;
+    --sg-canvas-deep: #E5E7EB;
+    --sg-canvas-ambient: linear-gradient(180deg, #EEF0F2 0%, #E9ECEF 100%);
+    --sg-shadow-pop: 0 18px 46px -12px rgb(20 24 32 / .22), 0 4px 12px -2px rgb(20 24 32 / .08);
+    --sg-glass-thumb: linear-gradient(180deg, rgb(255 255 255 / .98) 0%, rgb(250 250 251 / .90) 100%);
+    --sg-glass-thumb-shadow: 0 0 0 .5px rgb(20 24 32 / .08), 0 2px 8px -2px rgb(20 24 32 / .15), inset 0 1px 0 #FFFFFF;
+    --sg-btn-glass: linear-gradient(180deg, rgb(255 255 255 / .94) 0%, rgb(249 250 251 / .82) 100%);
+    --sg-btn-glass-hover: linear-gradient(180deg, rgb(255 255 255 / 1) 0%, rgb(245 246 248 / .92) 100%);
+    --sg-btn-soft: linear-gradient(180deg, rgb(247 248 250 / .94) 0%, rgb(239 241 244 / .86) 100%);
+    --sg-btn-soft-hover: linear-gradient(180deg, rgb(242 244 247 / .98) 0%, rgb(232 235 239 / .92) 100%);
+    --sg-btn-rim: rgb(255 255 255 / .94);
+    --sg-btn-shadow: 0 1px 2px rgb(20 24 32 / .07), 0 3px 8px -4px rgb(20 24 32 / .12);
+    --sg-idle: #737985;
+    --sg-idle-soft: #1418200f;
+    --sg-ok-soft: #23804c1a;
+    --sg-warn-soft: #cc8c1424;
+    --sg-err-soft: #c0392f17;
+    --sg-island: #FFFFFF;
+    --sg-well: #F3F4F6;
+    --sg-well-2: #EBEDF0;
+    --sg-hover: rgb(20 24 32 / .045);
+    --sg-press: rgb(20 24 32 / .07);
+    --sg-line: rgb(20 24 32 / .075);
+    --sg-line-2: rgb(20 24 32 / .13);
+    --sg-input: rgb(20 24 32 / .22);
+    --sg-ink: #15171C;
+    --sg-ink-2: #5A606C;
+    --sg-ink-3: #6E747F;
+
+    --sg-shadow-island: 0 0 0 1px rgb(20 24 32 / .055), 0 1px 2px rgb(20 24 32 / .04), 0 10px 26px -16px rgb(20 24 32 / .14);
+    --sg-shadow-lift: 0 0 0 1px rgb(20 24 32 / .06), 0 2px 4px rgb(20 24 32 / .05), 0 18px 40px -18px rgb(20 24 32 / .24);
+
+    --sg-glass-bg: linear-gradient(180deg, rgb(255 255 255 / .86) 0%, rgb(251 252 253 / .72) 100%);
+    --sg-glass-solid: #F8F9FA;
+    --sg-glass-rim-hi: rgb(255 255 255 / 1);
+    --sg-glass-rim-lo: rgb(255 255 255 / .55);
+    --sg-glass-edge: rgb(20 24 32 / .075);
+    --sg-glass-bevel: inset 0 1px 0 rgb(255 255 255 / .98), inset 0 -1px 0 rgb(20 24 32 / .035);
+    --sg-glass-shadow: 0 10px 26px -14px rgb(20 24 32 / .20), 0 2px 6px -2px rgb(20 24 32 / .07);
+    --sg-glass-sheen: rgb(255 255 255 / .82);
+    --sg-glass-ink-2: #414752;
+
+    --sg-ok: #23804C;
+    --sg-warn: #9A6200;
+    --sg-err: #C0392F;
+}
+
+/* ---------- 深色：曜黑底布 + 石墨浮岛 ---------- */
+html[data-studio-glass].dark {
+    color-scheme: dark;
+
+    --sg-brand: var(--sg-brand-dark);
+    --sg-brand-ink: var(--sg-brand-ink-dark);
+    --sg-brand-text: color-mix(in oklab, var(--sg-brand-dark) 82%, white);
+
+    --sg-canvas: #0C0D10;
+    --sg-canvas-deep: #08090B;
+    --sg-canvas-ambient: linear-gradient(165deg, var(--sg-canvas) 40%, var(--sg-canvas-deep));
+    --sg-shadow-pop: 0 22px 58px -12px rgb(0 0 0 / .84), 0 4px 12px -2px rgb(0 0 0 / .48);
+    --sg-glass-thumb: linear-gradient(180deg, rgb(255 255 255 / .18) 0%, rgb(255 255 255 / .11) 100%);
+    --sg-glass-thumb-shadow: inset 0 1px 0 rgb(255 255 255 / .24), 0 0 0 .5px rgb(255 255 255 / .08), 0 3px 10px -2px rgb(0 0 0 / .65);
+    --sg-btn-glass: linear-gradient(180deg, rgb(255 255 255 / .09) 0%, rgb(255 255 255 / .04) 100%);
+    --sg-btn-glass-hover: linear-gradient(180deg, rgb(255 255 255 / .14) 0%, rgb(255 255 255 / .07) 100%);
+    --sg-btn-soft: linear-gradient(180deg, rgb(255 255 255 / .085) 0%, rgb(255 255 255 / .045) 100%);
+    --sg-btn-soft-hover: linear-gradient(180deg, rgb(255 255 255 / .13) 0%, rgb(255 255 255 / .075) 100%);
+    --sg-btn-rim: rgb(255 255 255 / .18);
+    --sg-btn-shadow: 0 1px 2px rgb(0 0 0 / .42), 0 4px 10px -4px rgb(0 0 0 / .55);
+    --sg-idle: #8A909B;
+    --sg-idle-soft: #ffffff0f;
+    --sg-ok-soft: #4cc38a21;
+    --sg-warn-soft: #e6a23c24;
+    --sg-err-soft: #f2766b21;
+    --sg-island: #16181D;
+    --sg-well: #1D2026;
+    --sg-well-2: #23262D;
+    --sg-hover: rgb(255 255 255 / .05);
+    --sg-press: rgb(255 255 255 / .08);
+    --sg-line: rgb(255 255 255 / .065);
+    --sg-line-2: rgb(255 255 255 / .12);
+    --sg-input: rgb(255 255 255 / .26);
+    --sg-ink: #ECEEF2;
+    --sg-ink-2: #9AA0AB;
+    --sg-ink-3: #80868F;
+
+    --sg-shadow-island: 0 0 0 1px rgb(255 255 255 / .045), inset 0 1px 0 rgb(255 255 255 / .035), 0 12px 30px -16px rgb(0 0 0 / .7);
+    --sg-shadow-lift: 0 0 0 1px rgb(255 255 255 / .07), inset 0 1px 0 rgb(255 255 255 / .05), 0 20px 44px -18px rgb(0 0 0 / .8);
+
+    --sg-glass-bg: linear-gradient(180deg, rgb(42 46 55 / .62) 0%, rgb(22 25 32 / .52) 100%);
+    --sg-glass-solid: #24272E;
+    --sg-glass-rim-hi: rgb(255 255 255 / .14);
+    --sg-glass-rim-lo: rgb(255 255 255 / .05);
+    --sg-glass-edge: rgb(0 0 0 / .52);
+    --sg-glass-bevel: inset 0 1px 0 rgb(255 255 255 / .09), inset 0 -1px 0 rgb(0 0 0 / .28);
+    --sg-glass-shadow: 0 14px 36px -12px rgb(0 0 0 / .74), 0 2px 6px -2px rgb(0 0 0 / .42);
+    --sg-glass-sheen: rgb(255 255 255 / .06);
+    --sg-glass-ink-2: #A7ADB7;
+
+    --sg-ok: #4CC38A;
+    --sg-warn: #E6A23C;
+    --sg-err: #F2766B;
+}
+
+/* ---------- 把现有语义 token 映射到 Studio Glass ----------
+   新工作台直接使用 components/ui 原语与 bg-card、text-primary 等语义类，即得到新观感。 */
+html[data-studio-glass],
+html[data-studio-glass].dark {
+    --background: var(--sg-canvas);
+    --foreground: var(--sg-ink);
+    --subtle-foreground: var(--sg-ink-2);
+    --card: var(--sg-island);
+    --card-foreground: var(--sg-ink);
+    --popover: var(--sg-glass-solid);
+    --popover-foreground: var(--sg-ink);
+    --primary: var(--sg-brand);
+    --primary-foreground: var(--sg-brand-ink);
+    --secondary: var(--sg-well);
+    --secondary-foreground: var(--sg-ink);
+    --muted: var(--sg-well);
+    --muted-foreground: var(--sg-ink-2);
+    --accent: var(--sg-well-2);
+    --accent-foreground: var(--sg-ink);
+    --destructive: var(--sg-err);
+    --good: var(--sg-ok);
+    --warn: var(--sg-warn);
+    --border: var(--sg-line-2);
+    --input: var(--sg-input);
+    --ring: var(--sg-brand);
+    --sidebar: var(--sg-canvas);
+    --sidebar-foreground: var(--sg-ink);
+    --sidebar-primary: var(--sg-brand);
+    --sidebar-primary-foreground: var(--sg-brand-ink);
+    --sidebar-accent: var(--sg-well-2);
+    --sidebar-accent-foreground: var(--sg-ink);
+    --sidebar-border: var(--sg-line);
+    --sidebar-ring: var(--sg-brand);
+}
+
+html[data-studio-glass] body {
+    background: var(--sg-canvas);
+    color: var(--sg-ink);
+}
+
+/* ---------- 材质工具类 ---------- */
+@utility surface-canvas {
+    background: var(--sg-canvas-ambient);
+    color: var(--sg-ink);
+}
+
+@utility surface-island {
+    background-color: var(--sg-island);
+    color: var(--sg-ink);
+    border-radius: var(--sg-radius-island);
+    box-shadow: var(--sg-shadow-island);
+}
+
+@utility surface-raised {
+    background-color: var(--sg-island);
+    color: var(--sg-ink);
+    border-radius: var(--sg-radius-card);
+    box-shadow: var(--sg-shadow-lift);
+}
+
+@utility surface-well {
+    background-color: var(--sg-well);
+    color: var(--sg-ink);
+    border-radius: var(--sg-radius-control);
+}
+
+/* 媒体槽：画面在任何主题下都放在近黑底上 */
+@utility surface-media {
+    background-color: var(--sg-media-bg);
+    color: var(--sg-media-ink);
+}
+
+/* 控制层玻璃：半透明底 + 背景模糊增饱和 + 斜向高光边 + 顶部反光 + 投影。
+   玻璃后面可能是亮或暗的画面，玻璃内的次要文字（text-muted-foreground）改用加深一档的墨色保证可读。 */
+@utility glass-surface {
+    position: relative;
+    isolation: isolate;
+    color: var(--sg-ink);
+    --muted-foreground: var(--sg-glass-ink-2);
+    background: var(--sg-glass-bg);
+    -webkit-backdrop-filter: blur(28px) saturate(2.15);
+    backdrop-filter: blur(28px) saturate(2.15);
+    box-shadow: 0 0 0 1px var(--sg-glass-edge), var(--sg-glass-bevel), var(--sg-glass-shadow);
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        padding: 1.25px;
+        pointer-events: none;
+        background: linear-gradient(148deg, var(--sg-glass-rim-hi) 0%, transparent 42%, transparent 64%, var(--sg-glass-rim-lo) 100%);
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask-composite: exclude;
+    }
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        pointer-events: none;
+        background: radial-gradient(118% 82% at 50% -26%, var(--sg-glass-sheen), transparent 64%);
+    }
+}
+
+/* 叠在画面上的玻璃（播放器控件、媒体角标）：恒为深色烟熏玻璃，在任何画面上都可读 */
+@utility glass-media {
+    position: relative;
+    isolation: isolate;
+    color: var(--sg-media-ink);
+    background: linear-gradient(180deg, rgb(28 30 36 / .52), rgb(16 17 21 / .46));
+    -webkit-backdrop-filter: blur(16px) saturate(1.7);
+    backdrop-filter: blur(16px) saturate(1.7);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .20), inset 0 0 0 1px rgb(255 255 255 / .08), 0 6px 18px -6px rgb(0 0 0 / .5);
+}
+
+/* ---------- 控制层浮层：Popover、下拉菜单、Select、Combobox 在作用域内用 Liquid Glass ----------
+   只覆盖控制层浮层；Dialog、Sheet、AlertDialog 等内容层保持实体。浮层正文可滚动，不加随内容滚动的高光伪元素。 */
+html[data-studio-glass] :is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="combobox-content"]
+) {
+    --muted-foreground: var(--sg-glass-ink-2);
+    color: var(--sg-ink);
+    background: var(--sg-glass-bg);
+    -webkit-backdrop-filter: blur(28px) saturate(2.15);
+    backdrop-filter: blur(28px) saturate(2.15);
+    box-shadow: 0 0 0 1px var(--sg-glass-edge), var(--sg-glass-bevel), var(--sg-shadow-pop);
+}
+html[data-studio-glass][data-sg-transparency="reduce"] :is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="combobox-content"]
+) {
+    background: var(--sg-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-studio-glass] :is([data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="select-content"], [data-slot="combobox-content"]) {
+        background: var(--sg-glass-solid);
+    }
+}
+
+/* ---------- 减少透明度：玻璃退为实体 ---------- */
+html[data-studio-glass][data-sg-transparency="reduce"] .surface-canvas {
+    background: var(--sg-canvas);
+}
+html[data-studio-glass][data-sg-transparency="reduce"] .glass-surface {
+    background: var(--sg-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+html[data-studio-glass][data-sg-transparency="reduce"] .glass-surface::after {
+    content: none;
+}
+html[data-studio-glass][data-sg-transparency="reduce"] .glass-media {
+    background: rgb(18 19 23 / .9);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-studio-glass] .glass-surface { background: var(--sg-glass-solid); }
+    html[data-studio-glass] .glass-media { background: rgb(18 19 23 / .9); }
+}
+
+/* ---------- 减弱动态：显式开关与系统设置走同一个属性 ----------
+   与 index.css 的 prefers-reduced-motion 全局规则一致：保留淡入淡出与颜色过渡，去掉位移、缩放与持续动画。 */
+html[data-studio-glass][data-sg-motion="reduce"] {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+}
+html[data-studio-glass][data-sg-motion="reduce"] *,
+html[data-studio-glass][data-sg-motion="reduce"] *::before,
+html[data-studio-glass][data-sg-motion="reduce"] *::after {
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-enter-blur: 0 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-rotate: 0 !important;
+    --tw-exit-blur: 0 !important;
+    transition-property: opacity, color, background-color, border-color, outline-color, text-decoration-color, fill, stroke !important;
+    scroll-behavior: auto !important;
+}
+html[data-studio-glass][data-sg-motion="reduce"] :where(*:not([class*="animate-in"], [class*="animate-out"], [class*="scroll-fade"])),
+html[data-studio-glass][data-sg-motion="reduce"] *::before,
+html[data-studio-glass][data-sg-motion="reduce"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+}
+
+/* ---------- Agent 面板从会话行形变展开、收回原行（components/studio/agent/panel-morph.ts） ----------
+   只有带 data-agent-morph 的一对元素参与；页面其余部分不做整页淡入淡出，布局变化即时完成。 */
+html[data-studio-glass] [data-agent-morph] {
+    view-transition-name: studio-agent;
+}
+html[data-studio-glass]::view-transition-old(root),
+html[data-studio-glass]::view-transition-new(root) {
+    animation: none;
+}
+html[data-studio-glass]::view-transition-group(studio-agent) {
+    animation-duration: 280ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+    border-radius: 0.75rem;
+    overflow: clip;
+}
+html[data-studio-glass]::view-transition-old(studio-agent),
+html[data-studio-glass]::view-transition-new(studio-agent) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: left top;
+}
+html[data-studio-glass]::view-transition-old(studio-agent) {
+    animation: sg-morph-fade-out 140ms ease-out both;
+}
+html[data-studio-glass]::view-transition-new(studio-agent) {
+    animation: sg-morph-fade-in 200ms 60ms ease-out both;
+}
+@keyframes sg-morph-fade-out {
+    to { opacity: 0; }
+}
+@keyframes sg-morph-fade-in {
+    from { opacity: 0; }
+}
+
+/* 外来改动沿对象内缘高亮，不改布局或占用焦点环。 */
+html[data-studio-glass] [data-change-pulse] {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+}
+html[data-studio-glass]:not([data-sg-motion="reduce"]) [data-change-pulse] {
+    animation: sg-change 1.5s ease-in-out 2 both;
+}
+@keyframes sg-change {
+    0%, 100% { outline-color: transparent; }
+    50% { outline-color: var(--primary); }
+}
+html[data-studio-glass] [data-change-dot] {
+    position: relative;
+}
+html[data-studio-glass] [data-change-dot]::after {
+    content: "";
+    position: absolute;
+    top: .25rem;
+    left: .25rem;
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--primary);
+    box-shadow: 0 0 0 2px var(--background);
+    pointer-events: none;
+}
+
+.sg-popup {
+    transform-origin: var(--transform-origin, center);
+    transition: opacity 160ms var(--sg-ease-out), scale 160ms var(--sg-ease-out);
+}
+.sg-popup[data-instant] { transition-duration: 0ms; }
+.sg-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; scale: .96; }
+@starting-style {
+    .sg-popup { opacity: 0; scale: .96; }
+}
+.sg-press { transition-property: transform, scale, color, background-color, box-shadow; }
+html:not([data-sg-motion="reduce"]) .sg-press:active:not(:disabled, :focus-visible) { scale: .97; }
+@media (hover: hover) and (pointer: fine) {
+    html:not([data-sg-motion="reduce"]) .sg-press.bg-primary:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / .24), inset 0 -1px 0 rgb(0 0 0 / .16), 0 4px 12px -4px rgb(0 0 0 / .28);
+    }
+}
+[data-sg-motion="reduce"] .sg-popup { scale: 1 !important; }
+
+.sg-status {
+    display: inline-flex;
+    align-items: center;
+    gap: .36rem;
+    color: var(--status-color, var(--sg-idle));
+    font-size: .8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.sg-status::before {
+    content: "";
+    width: .43rem;
+    height: .43rem;
+    border-radius: 50%;
+    background: currentColor;
+}
+.sg-status[data-pill] { background: var(--status-fill, var(--sg-idle-soft)); padding: .15rem .55rem; border-radius: 999px; }
+.sg-status[data-state="running"] { --status-color: var(--sg-brand-text); --status-fill: var(--sg-brand-soft); }
+.sg-status[data-state="queued"] { --status-color: var(--sg-warn); --status-fill: var(--sg-warn-soft); }
+.sg-status[data-state="failed"] { --status-color: var(--sg-err); --status-fill: var(--sg-err-soft); }
+.sg-status[data-state="succeeded"] { --status-color: var(--sg-ok); --status-fill: var(--sg-ok-soft); }
+
+.sg-seg-thumb {
+    position: absolute;
+    inset: 3px auto 3px 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--sg-glass-thumb);
+    box-shadow: var(--sg-glass-thumb-shadow);
+    transition: transform 265ms var(--sg-ease-spring), width 265ms var(--sg-ease-spring);
+}
+.sg-seg:has(:focus-visible) .sg-seg-thumb, [data-sg-motion="reduce"] .sg-seg-thumb { transition: none; }
+.sg-orb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    border-radius: 50%;
+    color: var(--sg-brand-ink);
+    background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--sg-brand) 40%, white), var(--sg-brand) 55%, color-mix(in srgb, var(--sg-brand) 70%, black));
+    box-shadow: inset 0 1px 1px #ffffff8c, inset 0 -2px 4px #0003, 0 2px 6px -1px var(--sg-brand-glow);
+}
+.sg-orb[data-busy]::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border: 1.5px solid var(--sg-brand);
+    border-top-color: transparent;
+    border-radius: inherit;
+    animation: spin 1s linear infinite;
+}
+.sg-resize {
+    position: absolute;
+    inset-block: 0;
+    z-index: 6;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    display: grid;
+    place-items: center;
+}
+.sg-resize::after {
+    content: "";
+    width: 3px;
+    height: 36px;
+    border-radius: 3px;
+    background: var(--sg-line-2);
+    opacity: 0;
+    transition: opacity 120ms;
+}
+.sg-resize:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
+.sg-resize[data-dragging]::after { background: var(--sg-brand); box-shadow: 0 0 7px var(--sg-brand-glow); }
+
+.sg-progress {
+    appearance: none;
+    border: none;
+    border-radius: 4px;
+    background: linear-gradient(90deg, transparent, var(--sg-brand), transparent) 0 0 / 55% 100% no-repeat var(--sg-brand-soft);
+    animation: sg-progress 1.4s ease-in-out infinite alternate;
+}
+.sg-progress::-webkit-progress-bar { background: transparent; }
+@keyframes sg-progress { from { background-position-x: -50%; } to { background-position-x: 150%; } }
+
+.sg-topbar { container: studio-top / inline-size; }
+.sg-topbar .sg-seg {
+    background: rgb(20 24 32 / .055);
+    box-shadow: inset 0 1px 1.5px rgb(20 24 32 / .055), 0 1px 0 rgb(255 255 255 / .75);
+}
+.dark .sg-topbar .sg-seg {
+    background: color-mix(in srgb, var(--sg-well-2) 74%, transparent);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / .35), 0 1px 0 rgb(255 255 255 / .05);
+}
+.sg-topbar .sg-seg button { font-size: .93rem; height: min(2.43rem, 38px); padding-inline: .57rem .93rem; }
+.sg-pending-short { display: none; }
+@container studio-top (width < 65rem) {
+    .sg-topbar .sg-seg-meta { display: none; }
+    .sg-topbar .sg-seg button { padding-inline: .5rem; gap: .35rem; }
+}
+@container studio-top (width < 54rem) {
+    .sg-topbar .sg-pending-label { display: none; }
+    .sg-topbar .sg-pending-short { display: inline; }
+    .sg-topbar:not(:lang(zh)) .sg-seg button:not([data-selected]) .sg-seg-label { display: none; }
+}
+@container studio-top (width < 46rem) {
+    .sg-topbar .sg-seg button:not([data-selected]) .sg-seg-label { display: none; }
+}
+@container studio-top (width < 38rem) {
+    .sg-topbar .sg-seg-label { display: none; }
+    .sg-topbar .sg-seg button { padding-inline: .25rem; }
+}
+
+/* Shots • compact controls and a theme-independent review room. */
+.shot-seg button { height: 1.75rem; padding-inline: .55rem; font-size: .8rem; }
+.model-chip { height: 1.75rem; padding-inline: .625rem; border-radius: 999px; font-size: .75rem; }
+.shot-darkroom[data-size="viewer"] {
+    height: 100dvh;
+    max-height: 100dvh;
+    background: rgb(11 12 14 / .96);
+    --muted: rgb(255 255 255 / .12);
+    --accent: rgb(255 255 255 / .1);
+    --muted-foreground: rgb(255 255 255 / .72);
+    --foreground: white;
+    --sg-ink: white;
+    --sg-glass-solid: #292b30;
+}
+/* 对照按舞台内容区的宽高比切换，画幅受限时仍向中缝靠拢。 */
+.shot-preview.grid-cols-2 > :first-child { justify-content: end; }
+.shot-preview.grid-cols-2 > :last-child { justify-content: start; }
+.shot-landscape { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.shot-landscape > :first-child { align-items: end; }
+.shot-landscape > :last-child { align-items: start; }
+@container (aspect-ratio >= 11/5) {
+    .shot-landscape { grid-template: 1fr / repeat(2, minmax(0, 1fr)); }
+    .shot-landscape > :first-child { align-items: center; justify-content: end; }
+    .shot-landscape > :last-child { align-items: center; justify-content: start; }
+}
+
+.shot-preview > *, .shot-grid, .shot-batch, .shot-status {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--sg-ease-out);
+}
+.shot-grid, .shot-batch {
+    transform-origin: bottom;
+    transition-duration: 240ms;
+    transition-timing-function: var(--sg-ease-drawer);
+}
+.shot-batch { transition-duration: 220ms; }
+.shot-status { transition-duration: 200ms; }
+.shot-versions { transition: opacity 160ms var(--sg-ease-out); }
+@starting-style {
+    .shot-preview > * { opacity: .82; transform: scale(.988); }
+    .shot-grid { opacity: 0; transform: translateY(20px) scale(.985); }
+    .shot-batch { opacity: 0; transform: translateY(16px) scale(.985); }
+    .shot-status { opacity: 0; transform: translateY(10px) scale(.985); }
+    .shot-versions { opacity: 0; }
+}
+.shot-grid[inert], .shot-batch[inert], .shot-status[inert], .shot-versions[inert] {
+    opacity: 0;
+    transition-duration: 160ms;
+    transition-timing-function: var(--sg-ease-out);
+}
+.shot-grid[inert] { transform: translateY(14px) scale(.99); }
+.shot-batch[inert] { transform: translateY(16px) scale(.985); }
+.shot-status[inert] { transform: translateY(10px) scale(.985); transition-duration: 150ms; }
+:is(.shot-grid, .shot-batch, .shot-status, .shot-versions)[data-instant] { transition-duration: 0ms; }
+
+.sg-tile { transition: transform 150ms var(--sg-ease-out), box-shadow 150ms ease; }
+.shot-wipe svg { transition: transform 150ms var(--sg-ease-out); }
+@media (hover: hover) and (pointer: fine) {
+    [data-sg-motion="full"] .sg-tile:hover { transform: translateY(-2px); }
+    [data-sg-motion="full"] .shot-wipe:hover svg { transform: scale(1.05); }
+}
+[data-sg-motion="full"] .sg-tile:active { transform: scale(.97); }
+[data-sg-motion="full"] .shot-wipe[data-dragging] svg { transform: scale(1.1); }
+.shot-wipe[data-dragging]::before { box-shadow: 0 0 6px rgb(255 255 255 / .85); }
+
+/* Base UI 保留弹层至根过渡结束。只缩放画面，顶栏和底栏分别从两侧滑入。 */
+[data-slot="dialog-overlay"]:has(~ .shot-darkroom) {
+    animation: none;
+    transition: opacity 200ms var(--sg-ease-out);
+}
+.shot-darkroom.sg-popup[data-size="viewer"] {
+    scale: 1;
+    transition: opacity 200ms var(--sg-ease-out);
+}
+.shot-darkroom > :is(header, footer, [data-viewer-shot]) {
+    transition: transform 220ms var(--sg-ease-drawer), opacity 220ms var(--sg-ease-out);
+}
+.shot-darkroom > [data-viewer-shot] { transition-timing-function: var(--sg-ease-out); }
+[data-slot="dialog-overlay"]:has(~ .shot-darkroom):is([data-starting-style], [data-ending-style]),
+.shot-darkroom:is([data-starting-style], [data-ending-style]) > :is(header, footer, [data-viewer-shot]) { opacity: 0; }
+.shot-darkroom:is([data-starting-style], [data-ending-style]) > header { transform: translateY(-8px); }
+.shot-darkroom:is([data-starting-style], [data-ending-style]) > footer { transform: translateY(8px); }
+.shot-darkroom:is([data-starting-style], [data-ending-style]) > [data-viewer-shot] { transform: scale(.97); }
+[data-slot="dialog-overlay"][data-ending-style]:has(~ .shot-darkroom),
+.shot-darkroom.sg-popup[data-size="viewer"][data-ending-style],
+.shot-darkroom[data-ending-style] > :is(header, footer, [data-viewer-shot]) {
+    transition-duration: 160ms;
+    transition-timing-function: var(--sg-ease-out);
+}
+[data-sg-motion="reduce"] :is(.shot-preview, .shot-darkroom > header, .shot-darkroom > footer, [data-viewer-shot]) {
+    transform: none !important;
+}
+.shot-darkroom .sg-seg-thumb { background: rgb(255 255 255 / .16); }

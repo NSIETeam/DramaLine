@@ -1,0 +1,822 @@
+"""Project/version adapter for the unified speech presentation read model."""
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from lib.artifacts.artifact_manifest import (
+    ArtifactBasisDescriptor,
+    ArtifactKey,
+    ArtifactManifest,
+    ArtifactManifestEntry,
+    ProjectArtifactManifestAdapter,
+)
+from lib.artifacts.artifact_version_provenance import is_uploaded_video_version, uploaded_video_version_basis
+from lib.artifacts.version_manager import UnmanagedSnapshotPathError, VersionManager
+from lib.artifacts.version_media import version_media
+from lib.generation.generation_admission import generation_admission_lock
+from lib.infra.async_thread import run_sync_transaction
+from lib.infra.content_digest import unprefixed
+from lib.infra.json_io import atomic_write_bytes, serialize_json_bytes
+from lib.infra.path_safety import safe_join
+from lib.project.project_manager import ProjectManager
+from lib.project.resource_paths import resource_relative_path
+from lib.project.video_unit_owner import resolve_video_unit_owner
+from lib.script.script_editor import resolve_items
+from lib.speech.narration_delivery import (
+    POST_PRODUCTION,
+    USE_TTS,
+    build_narration_audio_basis,
+)
+from lib.speech.speech_artifact_provenance import RenditionVariant, SelectedMediaEvidence, media_content_digest
+from lib.speech.speech_composition import SpeechMode, admit_script_unit
+from lib.speech.speech_presentation import (
+    MediaCurrency,
+    MediaSelection,
+    PresentationMedia,
+    SpeechPresentation,
+    materialize_speech_presentation,
+    presentation_artifact_paths,
+)
+from server.services.currency.artifact_version_restore import (
+    TypedMediaRestoreTarget,
+    parse_typed_media_version_record,
+)
+from server.services.currency.video_artifact_currency import build_current_video_artifact_basis
+
+DurationProbe = Callable[[Path], Awaitable[float | None]]
+ContentDigest = Callable[[Path], str]
+
+
+class PresentationUnavailableError(ValueError):
+    """Selected media cannot safely form a presentation."""
+
+
+class _PresentationSelectionChanged(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializedPresentation:
+    """Project coordinates plus the transport-neutral presentation value."""
+
+    episode: int
+    resource_type: str
+    script_file: str
+    presentation: SpeechPresentation
+    subtitle_artifact_path: str | None
+    presentation_artifact_path: str | None
+
+    @property
+    def persisted(self) -> bool:
+        return self.presentation_artifact_path is not None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "episode": self.episode,
+            "resource_type": self.resource_type,
+            "script_file": self.script_file,
+            "subtitle_artifact_path": self.subtitle_artifact_path,
+            "presentation_artifact_path": self.presentation_artifact_path,
+            "persisted": self.persisted,
+            **self.presentation.to_dict(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializedEpisode:
+    """Presentations plus the canonical project snapshot that shaped them."""
+
+    project_snapshot: Mapping[str, Any]
+    presentations: tuple[MaterializedPresentation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SelectedVersion:
+    record: Mapping[str, Any]
+    target: TypedMediaRestoreTarget | None
+    path: Path
+    relative_path: str
+    version: int
+    selection: MediaSelection
+
+
+@dataclass(frozen=True, slots=True)
+class _EpisodeSnapshot:
+    project: dict[str, Any]
+    episode: int
+    script_file: str
+    script: dict[str, Any]
+
+
+class PresentationReadModelService:
+    """Materialize current or historical presentations through one project seam."""
+
+    def __init__(
+        self,
+        project_manager: ProjectManager,
+        *,
+        duration_probe: DurationProbe | None = None,
+        content_digest: ContentDigest = media_content_digest,
+    ) -> None:
+        self._project_manager = project_manager
+        self._duration_probe = duration_probe
+        self._content_digest = content_digest
+
+    async def materialize_unit(
+        self,
+        *,
+        project_name: str,
+        resource_type: str,
+        resource_id: str,
+        variant: RenditionVariant,
+        video_version: int | None = None,
+        audio_version: int | None = None,
+    ) -> MaterializedPresentation:
+        for attempt in range(2):
+            async with generation_admission_lock(
+                project_name=project_name,
+                script_file="",
+                resource_id=resource_id,
+            ):
+                try:
+                    return await self._materialize_unit_once(
+                        project_name=project_name,
+                        resource_type=resource_type,
+                        resource_id=resource_id,
+                        variant=variant,
+                        video_version=video_version,
+                        audio_version=audio_version,
+                    )
+                except _PresentationSelectionChanged:
+                    if attempt > 0:
+                        raise PresentationUnavailableError(
+                            "media selection kept changing while the presentation was materialized"
+                        ) from None
+        raise AssertionError("presentation selection retry loop did not return")
+
+    async def _materialize_unit_once(
+        self,
+        *,
+        project_name: str,
+        resource_type: str,
+        resource_id: str,
+        variant: RenditionVariant,
+        video_version: int | None = None,
+        audio_version: int | None = None,
+        episode_snapshot: _EpisodeSnapshot | None = None,
+    ) -> MaterializedPresentation:
+        if resource_type not in {"videos", "reference_videos"}:
+            raise PresentationUnavailableError(f"unsupported presentation resource type: {resource_type!r}")
+        if variant not in {POST_PRODUCTION, USE_TTS}:
+            raise PresentationUnavailableError(f"unsupported rendition variant: {variant!r}")
+        if variant == POST_PRODUCTION and audio_version is not None:
+            raise PresentationUnavailableError("post_production cannot select a narration-audio version")
+
+        project_path = await asyncio.to_thread(self._project_manager.get_project_path, project_name)
+        project, versions, selected_video, video_content_digest = await asyncio.to_thread(
+            self._load_video_selection,
+            project_name=project_name,
+            project_path=project_path,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            version=video_version,
+            project_snapshot=episode_snapshot.project if episode_snapshot is not None else None,
+        )
+        if selected_video.target is None:
+            raise AssertionError("missing resolved video target")
+        if episode_snapshot is not None:
+            if selected_video.target.episode != episode_snapshot.episode:
+                raise PresentationUnavailableError("selected video belongs to a different episode")
+            script_file = episode_snapshot.script_file
+            script = episode_snapshot.script
+        else:
+            script_file = self._current_episode_script(project, selected_video.target.episode)
+            script = await run_sync_transaction(self._project_manager.load_script, project_name, script_file)
+        item, kind = self._find_item(script, resource_id)
+        admission = admit_script_unit(kind, item)
+        if not admission.allowed or admission.mode is None:
+            raise PresentationUnavailableError(f"unit speech is not presentable: {resource_id}")
+        if variant == USE_TTS and admission.mode is not SpeechMode.NARRATOR_VOICEOVER:
+            raise PresentationUnavailableError("use_tts presentation requires narrator voiceover")
+
+        video_currency = await asyncio.to_thread(
+            self._video_currency,
+            project_path=project_path,
+            project=project,
+            script=script,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            selected=selected_video,
+        )
+        provider_audio_enabled = (
+            True
+            if is_uploaded_video_version(resource_type, selected_video.record)
+            else selected_video.record.get("execution_generate_audio")
+        )
+        if not isinstance(provider_audio_enabled, bool):
+            raise PresentationUnavailableError("video version does not record its provider-audio setting")
+        video_media = await self._materialize_media(
+            selected_video,
+            currency=video_currency,
+            video=True,
+            content_digest=video_content_digest,
+        )
+
+        selected_audio: _SelectedVersion | None = None
+        audio_media: PresentationMedia | None = None
+        if variant == USE_TTS:
+            selected_audio = await asyncio.to_thread(
+                self._load_selection,
+                project_path=project_path,
+                versions=versions,
+                resource_type="audio",
+                resource_id=resource_id,
+                version=audio_version,
+            )
+            if selected_audio.target is None:
+                raise PresentationUnavailableError("narration audio lacks typed presentation provenance")
+            if selected_audio.target.episode != selected_video.target.episode:
+                raise PresentationUnavailableError("video and narration audio belong to different episodes")
+            audio_currency = self._audio_currency(
+                preparation=admission.preparation,
+                selected=selected_audio,
+            )
+            audio_content_digest = await asyncio.to_thread(
+                self._require_current_manifest_selection,
+                project_path=project_path,
+                resource_type="audio",
+                resource_id=resource_id,
+                selected=selected_audio,
+            )
+            audio_media = await self._materialize_media(
+                selected_audio,
+                currency=audio_currency,
+                video=False,
+                content_digest=audio_content_digest,
+            )
+
+        try:
+            presentation = materialize_speech_presentation(
+                admission.preparation,
+                variant=variant,
+                video=video_media,
+                narration_audio=audio_media,
+                provider_audio_enabled=provider_audio_enabled,
+            )
+        except (TypeError, ValueError) as exc:
+            raise PresentationUnavailableError("selected media cannot form the requested presentation") from exc
+        result = MaterializedPresentation(
+            episode=selected_video.target.episode,
+            resource_type=resource_type,
+            script_file=script_file,
+            presentation=presentation,
+            subtitle_artifact_path=None,
+            presentation_artifact_path=None,
+        )
+        if presentation.selection == "current":
+            result = await run_sync_transaction(
+                self._persist_current,
+                project_name=project_name,
+                project_path=project_path,
+                versions=versions,
+                resource_id=resource_id,
+                result=result,
+                project_snapshot=project,
+                script_snapshot=script,
+                selected_video=selected_video,
+                selected_audio=selected_audio,
+            )
+        return result
+
+    async def materialize_episode(
+        self,
+        *,
+        project_name: str,
+        episode: int,
+        variant: RenditionVariant,
+    ) -> MaterializedEpisode:
+        """Materialize every selected video in canonical script order.
+
+        The requested rendition applies to narrator units. Character and silent
+        units have no narrator TTS and therefore retain their post-production
+        presentation while preserving the provider track. All units share one
+        project/script snapshot; a concurrent canonical edit restarts the batch.
+        """
+
+        for attempt in range(2):
+            try:
+                snapshot = await asyncio.to_thread(self._load_episode_snapshot, project_name, episode)
+                return await self._materialize_episode_once(
+                    project_name=project_name,
+                    variant=variant,
+                    snapshot=snapshot,
+                )
+            except _PresentationSelectionChanged:
+                if attempt > 0:
+                    raise PresentationUnavailableError(
+                        "canonical episode snapshot kept changing while presentations were materialized"
+                    ) from None
+        raise AssertionError("episode presentation retry loop did not return")
+
+    async def _materialize_episode_once(
+        self,
+        *,
+        project_name: str,
+        variant: RenditionVariant,
+        snapshot: _EpisodeSnapshot,
+    ) -> MaterializedEpisode:
+        items, id_field, kind = resolve_items(snapshot.script)
+        resource_type = "reference_videos" if kind == "video_units" else "videos"
+        versions = await asyncio.to_thread(lambda: VersionManager(self._project_manager.get_project_path(project_name)))
+        results: list[MaterializedPresentation] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            resource_id = item.get(id_field)
+            if not isinstance(resource_id, str) or not resource_id:
+                continue
+            admission = admit_script_unit(kind, item)
+            version_info = await asyncio.to_thread(versions.get_versions, resource_type, resource_id)
+            current_version = version_info.get("current_version")
+            if type(current_version) is not int or current_version <= 0:
+                continue
+            async with generation_admission_lock(
+                project_name=project_name,
+                script_file=snapshot.script_file,
+                resource_id=resource_id,
+            ):
+                audio_version = await asyncio.to_thread(versions.get_current_version, "audio", resource_id)
+                effective_variant = (
+                    USE_TTS
+                    if variant == USE_TTS and admission.mode is SpeechMode.NARRATOR_VOICEOVER and audio_version > 0
+                    else POST_PRODUCTION
+                )
+                result = await self._materialize_unit_once(
+                    project_name=project_name,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    variant=effective_variant,
+                    episode_snapshot=snapshot,
+                )
+            results.append(result)
+        await asyncio.to_thread(self._require_episode_snapshot_unchanged, project_name, snapshot)
+        return MaterializedEpisode(
+            project_snapshot=snapshot.project,
+            presentations=tuple(results),
+        )
+
+    def _load_episode_snapshot(self, project_name: str, episode: int) -> _EpisodeSnapshot:
+        candidate = self._project_manager.load_project(project_name)
+        script_file = self._current_episode_script(candidate, episode)
+        with self._project_manager.locked_project_script_snapshot(project_name, script_file) as (project, script):
+            if self._current_episode_script(project, episode) != script_file:
+                raise _PresentationSelectionChanged
+            return _EpisodeSnapshot(
+                project=project,
+                episode=episode,
+                script_file=script_file,
+                script=script,
+            )
+
+    def _require_episode_snapshot_unchanged(self, project_name: str, snapshot: _EpisodeSnapshot) -> None:
+        with self._project_manager.locked_project_script_snapshot(project_name, snapshot.script_file) as (
+            project,
+            script,
+        ):
+            if (
+                self._current_episode_script(project, snapshot.episode) != snapshot.script_file
+                or project != snapshot.project
+                or script != snapshot.script
+            ):
+                raise _PresentationSelectionChanged
+
+    def _load_video_selection(
+        self,
+        *,
+        project_name: str,
+        project_path: Path,
+        resource_type: str,
+        resource_id: str,
+        version: int | None,
+        project_snapshot: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], VersionManager, _SelectedVersion, str | None]:
+        project = project_snapshot if project_snapshot is not None else self._project_manager.load_project(project_name)
+        versions = VersionManager(project_path)
+        selected = self._load_selection(
+            project_path=project_path,
+            versions=versions,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            version=version,
+        )
+        snapshot_digest = None
+        if selected.target is None:
+            try:
+                episode, script_file = resolve_video_unit_owner(
+                    self._project_manager,
+                    project_name=project_name,
+                    project=project,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                )
+                snapshot_digest = self._content_digest(selected.path)
+                basis = ArtifactBasisDescriptor.from_basis(
+                    uploaded_video_version_basis(selected.record, snapshot_digest=unprefixed(snapshot_digest))
+                )
+            except (ValueError, OSError) as exc:
+                raise PresentationUnavailableError(str(exc)) from exc
+            selected = replace(selected, target=TypedMediaRestoreTarget(episode, script_file, basis, None))
+        content_digest = self._require_current_manifest_selection(
+            project_path=project_path,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            selected=selected,
+            snapshot_digest=snapshot_digest,
+        )
+        return project, versions, selected, content_digest
+
+    @staticmethod
+    def _load_selection(
+        *,
+        project_path: Path,
+        versions: VersionManager,
+        resource_type: str,
+        resource_id: str,
+        version: int | None,
+    ) -> _SelectedVersion:
+        info = versions.get_versions(resource_type, resource_id)
+        records = info.get("versions")
+        candidates = records if isinstance(records, list) else []
+        selected_record = next(
+            (
+                record
+                for record in candidates
+                if isinstance(record, Mapping)
+                and (record.get("version") == version if version is not None else record.get("is_current") is True)
+            ),
+            None,
+        )
+        if selected_record is None:
+            raise PresentationUnavailableError(f"media version is unavailable: {resource_type}/{resource_id}")
+        try:
+            target = _presentation_restore_target(resource_type, selected_record)
+        except (TypeError, ValueError) as exc:
+            raise PresentationUnavailableError("media version lacks typed presentation provenance") from exc
+        raw_path = selected_record.get("file")
+        raw_version = selected_record.get("version")
+        if not isinstance(raw_path, str) or type(raw_version) is not int or raw_version <= 0:
+            raise PresentationUnavailableError("media version record has an invalid file identity")
+        try:
+            path = VersionManager.resolve_snapshot_path(project_path, resource_type, raw_path)
+        except UnmanagedSnapshotPathError as exc:
+            raise PresentationUnavailableError("media version record has an invalid file identity") from exc
+        if not path.is_file():
+            raise PresentationUnavailableError("selected media file is unavailable")
+        return _SelectedVersion(
+            record=selected_record,
+            target=target,
+            path=path,
+            relative_path=raw_path,
+            version=raw_version,
+            selection="current" if selected_record.get("is_current") is True else "history",
+        )
+
+    def _require_current_manifest_selection(
+        self,
+        *,
+        project_path: Path,
+        resource_type: str,
+        resource_id: str,
+        selected: _SelectedVersion,
+        snapshot_digest: str | None = None,
+    ) -> str | None:
+        artifact_path = self._require_current_manifest_pointer(
+            project_path=project_path,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            selected=selected,
+        )
+        if artifact_path is None:
+            return snapshot_digest
+        try:
+            canonical = safe_join(project_path, artifact_path, require_file=True)
+        except (FileNotFoundError, ValueError) as exc:
+            raise PresentationUnavailableError("current media file is unavailable") from exc
+        try:
+            canonical_digest = self._content_digest(canonical)
+            selected_digest = snapshot_digest or self._content_digest(selected.path)
+        except (OSError, TypeError, ValueError) as exc:
+            raise PresentationUnavailableError("current media selection cannot be verified") from exc
+        if canonical_digest != selected_digest:
+            raise PresentationUnavailableError("current media and selected version snapshot differ")
+        return selected_digest
+
+    @staticmethod
+    def _require_current_manifest_pointer(
+        *,
+        project_path: Path,
+        resource_type: str,
+        resource_id: str,
+        selected: _SelectedVersion,
+    ) -> str | None:
+        if selected.selection != "current" or selected.target is None:
+            return None
+        artifact_path = resource_relative_path(resource_type, resource_id)
+        adapter = ProjectArtifactManifestAdapter(project_path)
+        try:
+            observation = adapter.inspect_artifact(artifact_path)
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise PresentationUnavailableError("current media manifest cannot be inspected") from exc
+        key = (
+            ArtifactKey.episode_audio(selected.target.episode, resource_id)
+            if resource_type == "audio"
+            else ArtifactKey.episode_video(selected.target.episode, resource_id)
+        )
+        expected = ArtifactManifestEntry(artifact_path=artifact_path, basis_digest=selected.target.basis.digest)
+        if observation.blocker is not None or not observation.present or adapter.get_entry(key) != expected:
+            raise PresentationUnavailableError("current media selection is not backed by its typed manifest entry")
+        return artifact_path
+
+    @staticmethod
+    def _current_episode_script(project: Mapping[str, Any], episode: int) -> str:
+        entries = project.get("episodes")
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, Mapping) and entry.get("episode") == episode:
+                script_file = entry.get("script_file")
+                if isinstance(script_file, str) and script_file:
+                    return ProjectManager.normalize_script_filename(script_file)
+        raise PresentationUnavailableError(f"episode script is unavailable: {episode}")
+
+    @staticmethod
+    def _find_item(script: dict[str, Any], resource_id: str) -> tuple[dict[str, Any], str]:
+        items, id_field, kind = resolve_items(script)
+        item = next(
+            (
+                candidate
+                for candidate in items
+                if isinstance(candidate, dict) and str(candidate.get(id_field)) == resource_id
+            ),
+            None,
+        )
+        if item is None:
+            raise PresentationUnavailableError(f"script unit is unavailable: {resource_id}")
+        return item, kind
+
+    @staticmethod
+    def _video_currency(
+        *,
+        project_path: Path,
+        project: dict[str, Any],
+        script: dict[str, Any],
+        resource_type: str,
+        resource_id: str,
+        selected: _SelectedVersion,
+    ) -> MediaCurrency:
+        if selected.target is None:
+            raise PresentationUnavailableError("video currency requires typed presentation provenance")
+        if is_uploaded_video_version(resource_type, selected.record):
+            return "current"
+        current = build_current_video_artifact_basis(
+            project_path=project_path,
+            project=project,
+            script=script,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            version_metadata=selected.record,
+        )
+        return "current" if current == selected.target.basis else "stale"
+
+    @staticmethod
+    def _audio_currency(
+        *,
+        preparation: Any,
+        selected: _SelectedVersion,
+    ) -> MediaCurrency:
+        if selected.target is None:
+            raise PresentationUnavailableError("audio currency requires typed presentation provenance")
+        expected = ArtifactBasisDescriptor.from_basis(build_narration_audio_basis(preparation))
+        return "current" if expected == selected.target.basis else "stale"
+
+    async def _materialize_media(
+        self,
+        selected: _SelectedVersion,
+        *,
+        currency: MediaCurrency,
+        video: bool,
+        content_digest: str | None,
+    ) -> PresentationMedia:
+        if selected.target is None:
+            raise PresentationUnavailableError("verified presentation media requires typed provenance")
+        metadata = version_media(selected.record)
+        measured = (metadata.video_us if video else metadata.audio_us) if metadata else None
+        duration = (
+            await self._duration_probe(selected.path)
+            if self._duration_probe
+            else (measured / 1_000_000 if measured else None)
+        )
+        if duration is None:
+            raise PresentationUnavailableError(f"selected media duration is unavailable: {selected.relative_path}")
+        try:
+            observed_digest = content_digest or await asyncio.to_thread(self._content_digest, selected.path)
+            evidence = SelectedMediaEvidence(
+                basis=selected.target.basis,
+                content_digest=observed_digest,
+                actual_duration_seconds=round(duration * 1_000_000) / 1_000_000,
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            raise PresentationUnavailableError(f"selected media cannot be inspected: {selected.relative_path}") from exc
+        return PresentationMedia(
+            artifact_path=selected.relative_path,
+            version=selected.version,
+            selection=selected.selection,
+            currency=currency,
+            evidence=evidence,
+        )
+
+    def _persist_current(
+        self,
+        *,
+        project_name: str,
+        project_path: Path,
+        versions: VersionManager,
+        resource_id: str,
+        result: MaterializedPresentation,
+        project_snapshot: dict[str, Any],
+        script_snapshot: dict[str, Any],
+        selected_video: _SelectedVersion,
+        selected_audio: _SelectedVersion | None,
+    ) -> MaterializedPresentation:
+        presentation = result.presentation
+        with self._project_manager.locked_project_script_snapshot(
+            project_name,
+            result.script_file,
+        ) as (current_project, current_script):
+            if current_project != project_snapshot or current_script != script_snapshot:
+                raise _PresentationSelectionChanged
+            with versions.locked_version_snapshot(result.resource_type, resource_id):
+                current_video = self._load_selection(
+                    project_path=project_path,
+                    versions=versions,
+                    resource_type=result.resource_type,
+                    resource_id=resource_id,
+                    version=None,
+                )
+                if current_video.target is None:
+                    current_video = replace(current_video, target=selected_video.target)
+                if current_video != selected_video:
+                    raise _PresentationSelectionChanged
+                self._require_current_manifest_pointer(
+                    project_path=project_path,
+                    resource_type=result.resource_type,
+                    resource_id=resource_id,
+                    selected=current_video,
+                )
+                if selected_audio is not None:
+                    current_audio = self._load_selection(
+                        project_path=project_path,
+                        versions=versions,
+                        resource_type="audio",
+                        resource_id=resource_id,
+                        version=None,
+                    )
+                    if current_audio != selected_audio:
+                        raise _PresentationSelectionChanged
+                    self._require_current_manifest_pointer(
+                        project_path=project_path,
+                        resource_type="audio",
+                        resource_id=resource_id,
+                        selected=current_audio,
+                    )
+                return self._persist_current_under_locks(
+                    project_path=project_path,
+                    resource_id=resource_id,
+                    result=result,
+                    presentation=presentation,
+                )
+
+    @staticmethod
+    def _persist_current_under_locks(
+        *,
+        project_path: Path,
+        resource_id: str,
+        result: MaterializedPresentation,
+        presentation: SpeechPresentation,
+    ) -> MaterializedPresentation:
+        subtitle_path, presentation_path = presentation_artifact_paths(
+            result.episode,
+            resource_id,
+            presentation.variant,
+        )
+        subtitle_file = safe_join(project_path, subtitle_path)
+        presentation_file = safe_join(project_path, presentation_path)
+        subtitle_file.parent.mkdir(parents=True, exist_ok=True)
+        presentation_file.parent.mkdir(parents=True, exist_ok=True)
+        subtitle_snapshot = subtitle_file.read_bytes() if subtitle_file.is_file() else None
+        presentation_snapshot = presentation_file.read_bytes() if presentation_file.is_file() else None
+        adapter = ProjectArtifactManifestAdapter(project_path)
+        subtitle_key = ArtifactKey.episode_subtitle(result.episode, resource_id, presentation.variant)
+        presentation_key = ArtifactKey.episode_presentation(result.episode, resource_id, presentation.variant)
+        prior_subtitle_entry = adapter.get_entry(subtitle_key)
+        prior_presentation_entry = adapter.get_entry(presentation_key)
+        committed = MaterializedPresentation(
+            episode=result.episode,
+            resource_type=result.resource_type,
+            script_file=result.script_file,
+            presentation=presentation,
+            subtitle_artifact_path=subtitle_path,
+            presentation_artifact_path=presentation_path,
+        )
+        subtitle_bytes = serialize_json_bytes(presentation.subtitle_artifact_dict())
+        presentation_bytes = serialize_json_bytes(committed.to_dict())
+        subtitle_attempted = False
+        presentation_attempted = False
+        try:
+            if subtitle_snapshot != subtitle_bytes:
+                subtitle_attempted = True
+                atomic_write_bytes(subtitle_file, subtitle_bytes)
+            if presentation_snapshot != presentation_bytes:
+                presentation_attempted = True
+                atomic_write_bytes(presentation_file, presentation_bytes)
+            manifest = ArtifactManifest(adapter)
+            manifest.register(
+                subtitle_key,
+                artifact_path=subtitle_path,
+                basis=presentation.subtitle_basis,
+            )
+            manifest.register(
+                presentation_key,
+                artifact_path=presentation_path,
+                basis=presentation.presentation_basis,
+            )
+        except BaseException:
+            try:
+                if subtitle_attempted:
+                    _restore_file_if_changed(subtitle_file, subtitle_snapshot)
+                if presentation_attempted:
+                    _restore_file_if_changed(presentation_file, presentation_snapshot)
+                _restore_entry(adapter, subtitle_key, prior_subtitle_entry)
+                _restore_entry(adapter, presentation_key, prior_presentation_entry)
+            except BaseException as rollback_error:
+                raise RuntimeError(
+                    "presentation materialization failed and rollback was incomplete"
+                ) from rollback_error
+            raise
+        return committed
+
+
+def is_presentation_version_available(resource_type: str, record: Mapping[str, Any]) -> bool:
+    """Report whether the shared reader can present a video version without restoring it."""
+
+    if resource_type not in {"videos", "reference_videos"}:
+        return False
+    try:
+        _presentation_restore_target(resource_type, record)
+    except TypeError, ValueError:
+        return False
+    return True
+
+
+def _presentation_restore_target(
+    resource_type: str,
+    record: Mapping[str, Any],
+) -> TypedMediaRestoreTarget | None:
+    if is_uploaded_video_version(resource_type, record):
+        return None
+    return parse_typed_media_version_record(resource_type, record)
+
+
+def _restore_file_if_changed(path: Path, snapshot: bytes | None) -> None:
+    current = path.read_bytes() if path.is_file() else None
+    if current != snapshot:
+        _restore_file(path, snapshot)
+
+
+def _restore_file(path: Path, snapshot: bytes | None) -> None:
+    if snapshot is None:
+        path.unlink(missing_ok=True)
+    else:
+        atomic_write_bytes(path, snapshot)
+
+
+def _restore_entry(
+    adapter: ProjectArtifactManifestAdapter,
+    key: ArtifactKey,
+    entry: ArtifactManifestEntry | None,
+) -> None:
+    if entry is None:
+        adapter.delete_entry(key)
+    else:
+        adapter.put_entry(key, entry)
+
+
+__all__ = [
+    "MaterializedEpisode",
+    "MaterializedPresentation",
+    "PresentationReadModelService",
+    "PresentationUnavailableError",
+    "is_presentation_version_available",
+    "presentation_artifact_paths",
+]

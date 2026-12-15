@@ -1,0 +1,4 @@
+overrides:
+  "@lobehub/icons>@lobehub/ui": "-"
+  "recharts>react-is": "$react"
+  "minimatch@10": "11.0.13"

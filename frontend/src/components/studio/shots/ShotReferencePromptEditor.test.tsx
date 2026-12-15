@@ -1,0 +1,257 @@
+import { MentionPicker } from "./ShotMentionPicker";
+import { useState } from "react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ShotReferencePromptEditor } from "./ShotReferencePromptEditor";
+import { useProjectsStore } from "@/stores/projects-store";
+import type { ProjectData } from "@/types";
+import type { ReferenceVideoUnit } from "@/types/generation/reference-video";
+
+function mkUnit(overrides: Partial<ReferenceVideoUnit> = {}): ReferenceVideoUnit {
+  return {
+    unit_id: "E1U1",
+    text: "hi",
+    duration_seconds: 3,
+    note: null,
+    generated_assets: {
+      storyboard_image: null,
+      storyboard_last_image: null,
+      grid_id: null,
+      grid_cell_index: null,
+      video_clip: null,
+      video_uri: null,
+      status: "pending",
+      video_generated_at: null,
+    },
+    ...overrides,
+  };
+}
+
+// 父组件把 prompt 当作受控值传入；用一个轻量 wrapper 在测试中模拟 lifted 状态，
+// 这样 userEvent.type 产生的连续击键能在 textarea 上累计。否则 `value` prop 固定，
+// 每次 keystroke 都会被 React 回退到初值，`user.type` 的断言就不成立。
+function ControlledCard({
+  unit,
+  initial,
+  onChange,
+}: {
+  unit: ReferenceVideoUnit;
+  initial?: string;
+  onChange?: (next: string) => void;
+}) {
+  const [val, setVal] = useState(initial ?? unit.text);
+  return (
+    <ShotReferencePromptEditor
+      unit={unit}
+      projectName="proj"
+      episode={1}
+      value={val}
+      onChange={(next) => {
+        setVal(next);
+        onChange?.(next);
+      }}
+    />
+  );
+}
+
+const PROJECT: ProjectData = {
+  title: "p",
+  content_mode: "narration",
+  style: "",
+  episodes: [],
+  characters: { 主角: { description: "" }, 张三: { description: "" }, "角色甲（成年）": { description: "" } },
+  scenes: { 酒馆: { description: "" }, "地点甲·版本A": { description: "" } },
+  props: { 长剑: { description: "" } },
+};
+
+beforeEach(() => {
+  useProjectsStore.setState({ currentProjectName: "proj", currentProjectData: PROJECT, assetFingerprints: {} });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("ShotReferencePromptEditor", () => {
+
+  it("offers each character form and inserts the derivative reference verbatim", async () => {
+    useProjectsStore.setState({
+      currentProjectName: "proj",
+      currentProjectData: {
+        ...PROJECT,
+        characters: {
+          ...PROJECT.characters,
+          主角: { description: "", derivatives: { 劲装: { description: "换上黑色劲装" } } },
+        },
+      },
+    });
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<ControlledCard unit={mkUnit({ text: "" })} onChange={onChange} />);
+    const ta = screen.getByRole("combobox");
+    await user.clear(ta);
+    await user.type(ta, "@劲装");
+    fireEvent.click(await screen.findByRole("option", { name: /主角 \/ 劲装/ }));
+    expect(onChange.mock.calls.at(-1)![0]).toMatch(/@\[主角\/劲装\]\s$/);
+  });
+
+  it("first Backspace next to a mention selects it; second deletes the whole chip", async () => {
+    const user = userEvent.setup();
+    const unit = mkUnit({ text: "hi @主角" });
+    render(<ControlledCard unit={unit} />);
+    const ta = screen.getByRole("combobox") as HTMLTextAreaElement;
+    expect(ta.value.endsWith("@主角")).toBe(true);
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+
+    await user.keyboard("{Backspace}");
+    expect(ta.value.endsWith("@主角")).toBe(true);
+    expect(ta.selectionStart).toBeLessThan(ta.selectionEnd);
+    const selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    expect(selected).toBe("@主角");
+
+    await user.keyboard("{Backspace}");
+    expect(ta.value.endsWith("@主角")).toBe(false);
+    expect(ta.value).toMatch(/hi\s*$/);
+  });
+});
+
+describe("ShotReferencePromptEditor current reference images strip", () => {
+
+  it("derives deduplicated 图 1 / 图 2 references in first visual mention order, excluding speaker-only mentions", async () => {
+    const user = userEvent.setup();
+    useProjectsStore.setState({
+      currentProjectName: "proj",
+      currentProjectData: {
+        ...PROJECT,
+        characters: {
+          主角: { description: "黑衣侠客", character_sheet: "characters/主角.png" },
+          张三: { description: "无图角色" },
+        },
+        scenes: {
+          酒馆: { description: "昏暗酒馆", scene_sheet: "scenes/酒馆.png" },
+        },
+      },
+      assetFingerprints: { "characters/主角.png": 12, "scenes/酒馆.png": 34 },
+    });
+
+    render(
+      <ControlledCard
+        unit={mkUnit({
+          text: "@[酒馆]里，@[张三]：{来了} @[主角]拔剑，再次望向@[酒馆]，身旁是@[张三]和@[路人]。",
+        })}
+      />,
+    );
+
+    const strip = screen.getByRole("region", { name: "当前参考图" });
+    const items = within(strip).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent("图 1");
+    expect(items[0]).toHaveTextContent("酒馆");
+    expect(items[1]).toHaveTextContent("图 2");
+    expect(items[1]).toHaveTextContent("主角");
+    expect(items[2]).toHaveTextContent("图 3");
+    expect(items[2]).toHaveTextContent("缺资产图");
+    expect(items[2]).toHaveTextContent("张三");
+    expect(items[3]).toHaveTextContent("图 4");
+    expect(items[3]).toHaveTextContent("未登记");
+    expect(items[3]).toHaveTextContent("路人");
+
+    expect(within(items[2]).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(items[3]).queryByRole("button")).not.toBeInTheDocument();
+
+    await user.click(within(items[0]).getByRole("button", { name: "查看「图 1 · 酒馆」的大图" }));
+    const viewer = await screen.findByRole("dialog", { name: "图 1 · 酒馆" });
+    expect(within(viewer).getByRole("img", { name: "图 1 · 酒馆" })).toHaveAttribute(
+      "src",
+      "/api/v1/files/proj/scenes/酒馆.png?v=34",
+    );
+  });
+});
+
+
+
+const CANDIDATES = {
+  character: [
+    { name: "主角", imagePath: null },
+    { name: "张三", imagePath: "/files/characters/zs.png" },
+  ],
+  scene: [{ name: "酒馆", imagePath: null }],
+  prop: [{ name: "长剑", imagePath: null }],
+};
+
+describe("MentionPicker", () => {
+
+  it("matches a candidate whose stored name and typed query differ in NFC/NFD form", () => {
+    const nameNfd = "Hiếu".normalize("NFD");
+    const queryNfc = "Hiếu".normalize("NFC");
+    expect(nameNfd).not.toBe(queryNfc);
+    const altCandidates = {
+      character: [{ name: nameNfd, imagePath: null }],
+      scene: [],
+      prop: [],
+    };
+    render(
+      <MentionPicker
+        open
+        query={queryNfc}
+        candidates={altCandidates}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(nameNfd)).toBeInTheDocument();
+  });
+
+  it("supports ArrowDown/ArrowUp/Enter keyboard navigation", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(
+      <MentionPicker
+        open
+        query=""
+        candidates={CANDIDATES}
+        onSelect={onSelect}
+        onClose={vi.fn()}
+      />,
+    );
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await user.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith({ type: "scene", name: "酒馆" });
+  });
+
+  it("Shift+Tab does not trigger selection nor preventDefault (keeps a11y focus reversal)", () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <MentionPicker
+        open
+        query=""
+        candidates={CANDIDATES}
+        onSelect={onSelect}
+        onClose={onClose}
+      />,
+    );
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+
+    const tabEvent = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    window.dispatchEvent(tabEvent);
+    expect(onSelect).toHaveBeenCalled();
+    expect(tabEvent.defaultPrevented).toBe(true);
+  });
+});
+
+it("highlights speech, keeps the source read-only and closes suggestions with Escape", async () => {
+  const user = userEvent.setup();
+  render(<ControlledCard unit={mkUnit({ text: "@[主角]：{到家了}", source_text: "旧城的傍晚" })} />);
+  expect(screen.getByTitle("主角")).toHaveTextContent("到家了");
+  expect(screen.getByText("旧城的傍晚").closest("details")).not.toHaveAttribute("open");
+  await user.type(screen.getByRole("combobox"), " @");
+  await screen.findByRole("listbox");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+});

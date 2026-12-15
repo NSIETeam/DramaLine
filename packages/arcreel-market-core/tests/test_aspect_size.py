@@ -1,0 +1,86 @@
+"""测试统一尺寸机制 arcreel_market_core/aspect_size.py：
+
+核心不变量——比例零偏差 + 长宽被 round_to 整除 + 夹取保持比例（t≥1 floor）。
+"""
+
+import logging
+
+import pytest
+
+from arcreel_market_core.aspect_size import (
+    IMAGE_TIER_SHORT_EDGE,
+    VIDEO_TIER_SHORT_EDGE,
+    aspect_size,
+    parse_aspect_ratio,
+    resolution_to_short_edge,
+)
+
+
+@pytest.mark.parametrize("bad", ["", "abc", "9:0", "0:16", "-9:16", "9", "9:16:1"])
+def test_parse_aspect_ratio_invalid_falls_back(bad, caplog):
+    with caplog.at_level(logging.WARNING):
+        assert parse_aspect_ratio(bad) == (9, 16)
+    assert any("aspect_ratio" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("aspect", "short", "expected"),
+    [
+        ("9:16", 720, (720, 1280)),
+        ("9:16", 1024, (1008, 1792)),
+        ("9:16", 1440, (1440, 2560)),
+        ("9:16", 2160, (2160, 3840)),
+        ("3:4", 768, (768, 1024)),
+        ("16:9", 720, (1280, 720)),
+        ("1:1", 720, (720, 720)),
+    ],
+)
+def test_aspect_size_known_samples(aspect, short, expected):
+    assert aspect_size(aspect, short, round_to=16) == expected
+
+
+def test_aspect_size_t_floor_never_zero():
+    w, h = aspect_size("9:16", 10, round_to=16)
+    assert (w, h) == (144, 256)
+
+
+def test_aspect_size_max_long_edge_floor_keeps_min_legal():
+    w, h = aspect_size("9:16", 720, round_to=16, max_long_edge=100)
+    assert (w, h) == (144, 256)
+
+
+def test_aspect_size_takes_stricter_of_two_clamps():
+    w, h = aspect_size("9:16", 2160, round_to=16, max_long_edge=2000, max_total_pixels=4096 * 4096)
+    assert h <= 2000
+    assert w * 16 == h * 9
+
+
+def test_aspect_size_extreme_ratio_warns(caplog):
+    with caplog.at_level(logging.WARNING):
+        aspect_size("21:9", 720, round_to=16, max_ratio=3.0)
+    assert not any("超出后端支持上限" in r.message for r in caplog.records)
+    with caplog.at_level(logging.WARNING):
+        aspect_size("32:9", 720, round_to=16, max_ratio=3.0)
+    assert any("超出后端支持上限" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("tier", "expected"),
+    [("512px", 512), ("1K", 1024), ("2K", 1440), ("4K", 2160), ("2k", 1440), ("4K ", 2160)],
+)
+def test_resolution_tier_word(tier, expected):
+    assert resolution_to_short_edge(tier, tier_map=IMAGE_TIER_SHORT_EDGE) == expected
+
+
+@pytest.mark.parametrize(
+    ("tier", "expected"),
+    [("480p", 480), ("720p", 720), ("1080p", 1080), ("4K", 2160), ("1080P", 1080)],
+)
+def test_resolution_video_tier_word(tier, expected):
+    assert resolution_to_short_edge(tier, tier_map=VIDEO_TIER_SHORT_EDGE) == expected
+
+
+def test_resolution_unparseable_falls_back_with_warning(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert resolution_to_short_edge("garbage", tier_map=IMAGE_TIER_SHORT_EDGE) == 720
+    assert any("无法解析 resolution" in r.message for r in caplog.records)

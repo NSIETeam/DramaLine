@@ -1,0 +1,347 @@
+"""三段论渲染管线：A/B/C 三档注入差异、编号顺序契约与降级 warning。"""
+
+import unicodedata
+from dataclasses import replace
+
+import pytest
+
+from lib.prompts.prompt_templates.builtin import builtin_templates
+from lib.script.reference_video.prompt_render import (
+    render_unit_prompt,
+    resolve_reference_audio_paths,
+)
+from lib.script.reference_video.script_preview import (
+    WARN_REFERENCE_AUDIO_OVERFLOW,
+    WARN_SILENT_EPISODE,
+    WARN_SILENT_MODEL,
+    WARN_SPEAKER_AUDIO_UNAVAILABLE,
+    WARN_SPEAKER_WITHOUT_AUDIO,
+    WARN_UNREGISTERED_SPEAKER,
+    build_script_preview,
+)
+from lib.script.reference_video.voice_settings import VoiceRenderSettings
+from lib.script.script_models import ReferenceResource
+
+
+def _project(**overrides):
+    project = {
+        "style": "写实电影感",
+        "characters": {
+            "张三": {"voice_style": "低沉沙哑的男声", "reference_audio": "characters/refs_audio/张三.wav"},
+            "李四": {"voice_style": "清亮少女音", "reference_audio": "characters/refs_audio/李四.mp3"},
+            "旁白人": {"voice_style": "温和中年男声"},
+        },
+        "scenes": {"酒馆": {}},
+        "props": {"长剑": {}},
+    }
+    project.update(overrides)
+    return project
+
+
+_NAME_NFC = unicodedata.normalize("NFC", "Hiếu")
+_NAME_NFD = unicodedata.normalize("NFD", "Hiếu")
+
+
+def _refs(*pairs):
+    return [ReferenceResource(type=t, name=n) for t, n in pairs]
+
+
+_SOFT = VoiceRenderSettings()
+
+
+_TEXT = "\n".join(
+    [
+        "镜头1：夜色下的 @[酒馆]，@[张三] 推门而入，手按 @[长剑]。",
+        "@[张三]：{今晚的酒，我请。}",
+        "镜头2：吧台后有人抬头。",
+        "@[李四]：{你终于来了。}",
+    ]
+)
+
+
+def test_native_tier_binds_audio_in_speaker_first_appearance_order():
+    rendered = render_unit_prompt(
+        _TEXT,
+        _project(),
+        _refs(("scene", "酒馆"), ("character", "张三"), ("prop", "长剑")),
+        VoiceRenderSettings(voice_consistency="native", max_reference_audio=3, model_id="doubao-seedance-2-0"),
+    )
+    assert rendered.audio_speakers == ["张三", "李四"]
+    assert (
+        "<张三>的台词音色参考 @音频1，只取音色、语速与情绪，台词以正文为准，声音特征：低沉沙哑的男声。"
+        in rendered.prompt
+    )
+    assert (
+        "<李四>的台词音色参考 @音频2，只取音色、语速与情绪，台词以正文为准，声音特征：清亮少女音。" in rendered.prompt
+    )
+
+
+@pytest.mark.parametrize(
+    "silencing",
+    [
+        pytest.param({"requested_generate_audio": False}, id="silent_episode"),
+        pytest.param({"voice_consistency": "none"}, id="silent_model"),
+    ],
+)
+def test_silent_paths_keep_the_whole_body_identical_to_the_audible_path(silencing: dict):
+    """第二段与有声路径逐字同形——只有第一段的音色参考行消失。
+
+    整段正文比对而非只比第一句：音频编号从第二个说话人起才可能出现分叉，只比开头会漏掉
+    后续绑定位上的差异。两条无声路径各比一次。
+    """
+    settings = VoiceRenderSettings(
+        voice_consistency="native",
+        max_reference_audio=3,
+        model_id="doubao-seedance-2-0",
+        audio_ready={"张三", "李四"},
+    )
+    refs = _refs(("scene", "酒馆"), ("character", "张三"), ("prop", "长剑"))
+    audible = render_unit_prompt(_TEXT, _project(), refs, settings)
+    silent = render_unit_prompt(_TEXT, _project(), refs, replace(settings, **silencing))
+
+    def _body(prompt: str) -> str:
+        return prompt.split("\n\n")[1]
+
+    assert audible.audio_speakers == ["张三", "李四"]
+    assert "你终于来了。" in _body(audible.prompt)
+    assert _body(silent.prompt) == _body(audible.prompt)
+
+
+@pytest.mark.parametrize(
+    ("silencing", "expected"),
+    [
+        pytest.param(
+            {"requested_generate_audio": False},
+            {"key": WARN_SILENT_EPISODE, "params": {}},
+            id="silent_episode",
+        ),
+        pytest.param(
+            {"voice_consistency": "none"},
+            {"key": WARN_SILENT_MODEL, "params": {"provider": "", "model": "doubao-seedance-2-0"}},
+            id="silent_model",
+        ),
+    ],
+)
+def test_silent_preview_and_execution_reach_the_same_conclusion(silencing: dict, expected: dict):
+    """同一份正文在预览与执行两条路径上给出同一组无声结论。
+
+    两侧的 ``VoiceRenderSettings`` 由不同的构造点拼出（预览侧 ``from_caps``、执行侧逐字段），
+    结论分叉时用户会在预览里看到声音已绑定、生成完才发现是无声成片。
+    """
+    settings = replace(
+        VoiceRenderSettings(
+            voice_consistency="native",
+            max_reference_audio=3,
+            model_id="doubao-seedance-2-0",
+        ),
+        **silencing,
+    )
+    refs = _refs(("scene", "酒馆"), ("character", "张三"), ("prop", "长剑"))
+    preview = build_script_preview(_TEXT, _project(), settings)
+    rendered = render_unit_prompt(_TEXT, _project(), refs, settings)
+
+    assert preview.warnings == [expected]
+    assert rendered.warnings == [expected]
+    assert rendered.audio_speakers == []
+    assert "@音频" not in rendered.prompt
+    assert [u.text for u in preview.utterances] == ["今晚的酒，我请。", "你终于来了。"]
+
+
+def test_first_segment_binds_images_in_reference_order():
+    rendered = render_unit_prompt(
+        _TEXT,
+        _project(),
+        _refs(("scene", "酒馆"), ("character", "张三"), ("prop", "长剑")),
+        VoiceRenderSettings(voice_consistency="soft"),
+    )
+    assert rendered.prompt.startswith("<酒馆>@图片1、<张三>@图片2、<长剑>@图片3。")
+
+
+def test_reference_audio_overflow_truncates_and_warns():
+    rendered = render_unit_prompt(
+        _TEXT,
+        _project(),
+        _refs(("character", "张三")),
+        VoiceRenderSettings(voice_consistency="native", max_reference_audio=1),
+    )
+    assert rendered.audio_speakers == ["张三"]
+    assert "<李四>的声音特征：清亮少女音。" in rendered.prompt
+    assert "<李四>的台词音色参考" not in rendered.prompt
+    assert {"key": WARN_REFERENCE_AUDIO_OVERFLOW, "params": {"limit": 1, "name": "李四"}} in rendered.warnings
+
+
+def test_inline_speech_keeps_the_description_around_it_in_place():
+    """记号就地重组，两侧描述留在原处——一行的行文顺序原样传给供应商。"""
+    rendered = render_unit_prompt(
+        "镜头1：@[张三] 推门，@[张三]{我来了。}，他按住 @[长剑]。",
+        _project(),
+        _refs(("character", "张三"), ("prop", "长剑")),
+        _SOFT,
+    )
+    assert "<张三> 推门，<张三>说 {我来了。}，他按住 <长剑>。" in rendered.prompt
+
+
+def test_unregistered_speaker_line_is_sent_verbatim_with_warning():
+    rendered = render_unit_prompt("镜头1：黑场。\n@[路人]：{你好。}", _project(), [], _SOFT)
+    assert "@[路人]：{你好。}" in rendered.prompt
+    assert "说 {你好。}" not in rendered.prompt
+    assert {"key": WARN_UNREGISTERED_SPEAKER, "params": {"name": "路人"}} in rendered.warnings
+
+
+def _video_avoid_line() -> str:
+    """分镜视频提示词的 Avoid 行即视频负向提示词。"""
+    return builtin_templates.render("storyboard/video", body="正文").splitlines()[-1]
+
+
+def _avoid_line(prompt: str) -> str:
+    lines = [line for line in prompt.splitlines() if line.startswith("Avoid:")]
+    assert len(lines) == 1
+    return lines[0]
+
+
+def test_third_segment_anchors_style_and_video_negative_prompt():
+    rendered = render_unit_prompt("镜头1：空镜。", _project(style_description="冷色调，胶片颗粒"), [], _SOFT)
+    assert rendered.prompt.split("\n\n")[-1] == "\n".join(
+        ["Style: 写实电影感", "Visual style: 冷色调，胶片颗粒", _video_avoid_line()]
+    )
+
+
+def test_audio_speaker_reference_index_tracks_image_slot_by_name_not_position():
+    """参考音频顺序（台词 speaker 首现）与参考图顺序（mention 首现）独立派生：references 里
+    场景先于张三出现，但张三先开口——``audio_speaker_reference_index`` 须按名字取图 1（0-based）
+    的下标，不能按位置假设第 1 段音频配第 1 张图。"""
+    rendered = render_unit_prompt(
+        _TEXT,
+        _project(),
+        _refs(("scene", "酒馆"), ("character", "张三")),
+        VoiceRenderSettings(voice_consistency="native", max_reference_audio=3),
+    )
+    assert rendered.audio_speakers == ["张三", "李四"]
+    assert rendered.audio_speaker_reference_index == [1, None]
+
+
+@pytest.mark.parametrize("registered", [_NAME_NFC, _NAME_NFD], ids=["登记NFC", "登记NFD"])
+@pytest.mark.parametrize("written", [_NAME_NFC, _NAME_NFD], ids=["出场NFC", "出场NFD"])
+def test_combining_char_name_renders_identically_in_every_encoding_pairing(registered: str, written: str):
+    """组合字符角色名的四种 NFC/NFD 配对渲染出完全相同的 prompt 与音频绑定。
+
+    这是链路末端：说话人、mention 主体记号、参考图编号、音色声明四处判定任一漏归一，都不会
+    报错，而是让 ``@[名称]`` 这个引用语法记号原样漏进供应商请求、台词不重组成官方句式、或音频
+    不绑——用户拿到的是一条脸和声音都不对的成片。
+    """
+    project = {
+        "style": "写实电影感",
+        "characters": {registered: {"voice_style": "清亮少女音", "reference_audio": "characters/refs_audio/x.wav"}},
+        "scenes": {},
+        "props": {},
+    }
+    text = f"镜头1：夜色下，@[{written}] 推门而入。\n@[{written}]：{{Tôi đến rồi.}}"
+
+    rendered = render_unit_prompt(
+        text,
+        project,
+        _refs(("character", written)),
+        VoiceRenderSettings(voice_consistency="native", max_reference_audio=3, audio_ready={registered}),
+    )
+
+    assert rendered.audio_speakers == [_NAME_NFC]
+    assert rendered.audio_speaker_reference_index == [0]
+    assert rendered.warnings == []
+    assert f"<{_NAME_NFC}>@图片1" in rendered.prompt
+    assert (
+        f"<{_NAME_NFC}>的台词音色参考 @音频1，只取音色、语速与情绪，台词以正文为准，声音特征：清亮少女音。"
+        in rendered.prompt
+    )
+    assert f"<{_NAME_NFC}> 推门而入" in rendered.prompt
+    assert f"<{_NAME_NFC}>说 {{Tôi đến rồi.}}" in rendered.prompt
+    assert "@[" not in rendered.prompt
+
+
+def test_resolve_reference_audio_paths_only_returns_existing_files_under_refs_audio(tmp_path):
+    refs_audio = tmp_path / "characters" / "refs_audio"
+    refs_audio.mkdir(parents=True)
+    (refs_audio / "张三.wav").write_bytes(b"RIFF")
+    (tmp_path / "project.json").write_text("{}", encoding="utf-8")
+    project = {
+        "characters": {
+            "张三": {"reference_audio": "characters/refs_audio/张三.wav"},
+            "李四": {"reference_audio": "characters/refs_audio/李四.mp3"},
+            "越界": {"reference_audio": "project.json"},
+            "未设": {},
+        }
+    }
+    resolved = resolve_reference_audio_paths(project, tmp_path)
+    assert set(resolved) == {"张三"}
+    assert resolved["张三"] == refs_audio / "张三.wav"
+
+
+def test_out_of_bounds_audio_path_also_degrades_as_unavailable(tmp_path):
+    """字段指到 ``refs_audio`` 之外时文件本身可能好端端存在，只是路径不合法——同样被
+    ``resolve_reference_audio_paths`` 排除。这条 warning 因此只说「不可用」，不能断言是
+    文件缺失，否则又把用户导向错误的排查方向。"""
+    refs_audio = tmp_path / "characters" / "refs_audio"
+    refs_audio.mkdir(parents=True)
+    (tmp_path / "project.json").write_text("{}", encoding="utf-8")
+    project = _project(characters={"张三": {"reference_audio": "project.json"}})
+
+    audio_ready = resolve_reference_audio_paths(project, tmp_path)
+    assert audio_ready == {}
+
+    rendered = render_unit_prompt(
+        "镜头1：开场。\n@[张三]：{我来了}",
+        project,
+        _refs(("character", "张三")),
+        VoiceRenderSettings(
+            voice_consistency="native",
+            max_reference_audio=3,
+            model_id="doubao-seedance-2-0",
+            audio_ready=set(audio_ready),
+        ),
+    )
+    assert rendered.audio_speakers == []
+    assert {"key": WARN_SPEAKER_AUDIO_UNAVAILABLE, "params": {"name": "张三"}} in rendered.warnings
+    assert {"key": WARN_SPEAKER_WITHOUT_AUDIO, "params": {"name": "张三"}} not in rendered.warnings
+
+
+def _project_with_derivatives(**overrides):
+    project = _project(**overrides)
+    project["characters"]["张三"] = {
+        **project["characters"]["张三"],
+        "derivatives": {"劲装": {"description": "换上黑色劲装"}, "兽化": {"description": "半兽化"}},
+    }
+    return project
+
+
+def test_derivative_subject_marks_declare_one_character_in_several_forms():
+    """本体与衍生同现：各自绑定自己的参考图，并声明它们是同一个人的不同外观。"""
+    rendered = render_unit_prompt(
+        "@[张三] 与 @[张三/劲装] 对峙。",
+        _project_with_derivatives(),
+        _refs(("character", "张三"), ("character", "张三/劲装")),
+        _SOFT,
+    )
+
+    assert rendered.prompt.startswith("<张三>@图片1、<张三/劲装>@图片2。")
+    assert "<张三>与<张三/劲装>是同一角色的不同形态，各自按对应参考图呈现。" in rendered.prompt
+
+
+def test_two_characters_still_trigger_the_twin_exclusion_when_one_is_a_derivative():
+    rendered = render_unit_prompt(
+        "@[张三/劲装] 与 @[李四] 对峙。",
+        _project_with_derivatives(),
+        _refs(("character", "张三/劲装"), ("character", "李四")),
+        _SOFT,
+    )
+
+    assert _avoid_line(rendered.prompt) == f"{_video_avoid_line()}、外形着装完全一致的分身或双胞胎"
+
+
+def test_unregistered_speaker_derivative_falls_back_to_the_ontology_mark():
+    rendered = render_unit_prompt(
+        "@[张三/不存在]：{今晚的酒，我请。}",
+        _project_with_derivatives(),
+        _refs(("character", "张三")),
+        _SOFT,
+    )
+
+    assert "<张三>说 {今晚的酒，我请。}" in rendered.prompt

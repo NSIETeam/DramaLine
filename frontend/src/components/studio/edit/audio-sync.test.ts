@@ -1,0 +1,321 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { act, renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { stubMediaElementPlayback } from "@/test/media-element";
+import type { EditTimelinePreviewMedia } from "@/types/edit-timeline";
+import { usePreviewPlayer } from "./usePreviewPlayer";
+
+import {
+  AUDIO_LOOKAHEAD,
+  AUDIO_PRELOAD_AHEAD,
+  DRIFT_RESEEK,
+  MAX_RATE_NUDGE,
+  STALL_GRACE_MS,
+  audioPlacements,
+  audioPreload,
+  mediaWaiting,
+  placementGain,
+  syncAudio,
+  trackStall,
+  type AudioPlacement,
+} from "./audio-sync";
+
+
+const NARRATION: AudioPlacement = {
+  id: "narration-c2",
+  kind: "narration",
+  sourceId: "E1U2",
+  start: 4,
+  end: 9,
+  sourceIn: 0,
+  volume: 1,
+  fadeIn: 0,
+  fadeOut: 0,
+};
+
+const BGM: AudioPlacement = {
+  id: "bgm-b1",
+  kind: "bgm",
+  sourceId: "bgm-0001",
+  start: 2,
+  end: 12,
+  sourceIn: 10,
+  volume: 0.25,
+  fadeIn: 1,
+  fadeOut: 1,
+};
+
+function playingAt(currentTime: number) {
+  return { currentTime, paused: false, seeking: false, ended: false };
+}
+
+function pausedAt(currentTime: number) {
+  return { currentTime, paused: true, seeking: false, ended: false };
+}
+
+describe("placementGain", () => {
+  it("is silent outside the placement", () => {
+    expect(placementGain(BGM, 1.99)).toBe(0);
+    expect(placementGain(BGM, 12)).toBe(0);
+  });
+
+  it("ramps linearly through the fade-in and fade-out", () => {
+    expect(placementGain(BGM, 2)).toBe(0);
+    expect(placementGain(BGM, 2.5)).toBeCloseTo(0.125);
+    expect(placementGain(BGM, 6)).toBe(0.25);
+    expect(placementGain(BGM, 11.5)).toBeCloseTo(0.125);
+  });
+
+  it("keeps the full volume without fades", () => {
+    expect(placementGain(NARRATION, 4)).toBe(1);
+    expect(placementGain(NARRATION, 8.99)).toBe(1);
+  });
+});
+
+describe("syncAudio", () => {
+  it("starts a paused element at the position the global clock implies", () => {
+    expect(syncAudio(NARRATION, 5.5, true, pausedAt(0))).toEqual({
+      play: true,
+      seekTo: 1.5,
+      playbackRate: 1,
+      volume: 1,
+    });
+  });
+
+  it("starts without seeking when the element already waits at the right spot", () => {
+    expect(syncAudio(NARRATION, 4.01, true, pausedAt(0))).toMatchObject({ play: true, seekTo: null });
+  });
+
+  it("leaves an in-sync element alone", () => {
+    expect(syncAudio(BGM, 6, true, playingAt(14.02))).toEqual({
+      play: true,
+      seekTo: null,
+      playbackRate: 1,
+      volume: 0.25,
+    });
+  });
+
+  it("slows down an element that runs ahead and speeds up one that lags", () => {
+    const ahead = syncAudio(NARRATION, 6, true, playingAt(2.05));
+    const behind = syncAudio(NARRATION, 6, true, playingAt(1.95));
+
+    expect(ahead.seekTo).toBeNull();
+    expect(ahead.playbackRate).toBeCloseTo(0.95);
+    expect(behind.playbackRate).toBeCloseTo(1.05);
+  });
+
+  it("caps the speed nudge", () => {
+    const directive = syncAudio(NARRATION, 6, true, playingAt(2 + DRIFT_RESEEK - 0.01));
+
+    expect(directive.playbackRate).toBeCloseTo(1 - MAX_RATE_NUDGE);
+  });
+
+  it("jumps when the drift is too large to catch up smoothly", () => {
+    expect(syncAudio(NARRATION, 6, true, playingAt(2.5))).toEqual({
+      play: true,
+      seekTo: 2,
+      playbackRate: 1,
+      volume: 1,
+    });
+  });
+
+  it("does not stack jumps while one is in flight", () => {
+    expect(syncAudio(NARRATION, 6, true, { currentTime: 0, paused: false, seeking: true, ended: false })).toMatchObject({
+      play: true,
+      seekTo: null,
+    });
+  });
+
+  it("pauses with the clock and keeps the position lined up for resuming", () => {
+    expect(syncAudio(NARRATION, 6, false, playingAt(2))).toEqual({
+      play: false,
+      seekTo: null,
+      playbackRate: 1,
+      volume: 0,
+    });
+    expect(syncAudio(NARRATION, 6, false, pausedAt(1.2))).toMatchObject({ play: false, seekTo: 2 });
+  });
+
+  it("stays silent outside the placement and cues the in point shortly before it starts", () => {
+    expect(syncAudio(NARRATION, 9, true, playingAt(5))).toEqual({
+      play: false,
+      seekTo: null,
+      playbackRate: 1,
+      volume: 0,
+    });
+    expect(syncAudio(NARRATION, 4 - AUDIO_LOOKAHEAD - 0.1, true, pausedAt(3)).seekTo).toBeNull();
+    expect(syncAudio(NARRATION, 4 - AUDIO_LOOKAHEAD + 0.1, true, pausedAt(3)).seekTo).toBe(0);
+    expect(syncAudio(BGM, 1, true, pausedAt(10)).seekTo).toBeNull();
+  });
+
+  it("holds audio that ran out before its placement ends instead of replaying it from the start", () => {
+    const ended = { currentTime: 4.98, paused: true, seeking: false, ended: true };
+
+    expect(syncAudio(NARRATION, 8.99, true, ended)).toEqual({ play: false, seekTo: null, playbackRate: 1, volume: 0 });
+    expect(syncAudio(NARRATION, 6, true, ended)).toMatchObject({ play: true, seekTo: 2 });
+  });
+
+  it("corrects drift that accumulates over a long placement", () => {
+    const longBgm = { ...BGM, start: 0, end: 120, fadeIn: 0, fadeOut: 0 };
+
+    const directive = syncAudio(longBgm, 60, true, playingAt(10 + 60 - 0.2));
+
+    expect(directive.seekTo).toBeNull();
+    expect(directive.playbackRate).toBeCloseTo(1 + MAX_RATE_NUDGE);
+  });
+});
+
+describe("audioPreload", () => {
+  it("buffers from shortly before the start until the end and leaves distant audio unloaded", () => {
+    const start = NARRATION.start + AUDIO_PRELOAD_AHEAD;
+    const placement = { ...NARRATION, start, end: start + 5 };
+    expect(audioPreload(placement, NARRATION.start - 0.1)).toBe("none");
+    expect(audioPreload(placement, NARRATION.start)).toBe("auto");
+    expect(audioPreload(placement, start + 4.9)).toBe("auto");
+    expect(audioPreload(placement, start + 5)).toBe("none");
+  });
+});
+
+describe("mediaWaiting", () => {
+  it("waits while seeking or without enough data to keep playing", () => {
+    expect(mediaWaiting({ readyState: 4, seeking: false, errored: false, ended: false })).toBe(false);
+    expect(mediaWaiting({ readyState: 3, seeking: false, errored: false, ended: false })).toBe(false);
+    expect(mediaWaiting({ readyState: 2, seeking: false, errored: false, ended: false })).toBe(true);
+    expect(mediaWaiting({ readyState: 4, seeking: true, errored: false, ended: false })).toBe(true);
+  });
+
+  it("does not wait on media that failed to load or already reached its end", () => {
+    expect(mediaWaiting({ readyState: 0, seeking: false, errored: true, ended: false })).toBe(false);
+    expect(mediaWaiting({ readyState: 2, seeking: false, errored: false, ended: true })).toBe(false);
+  });
+});
+
+describe("trackStall", () => {
+  it("reports a stall only after waiting outlasts the grace period", () => {
+    const first = trackStall(null, true, 1000);
+    const during = trackStall(first.since, true, 1000 + STALL_GRACE_MS - 1);
+    const after = trackStall(during.since, true, 1000 + STALL_GRACE_MS);
+
+    expect(first).toEqual({ since: 1000, stalled: false });
+    expect(during).toEqual({ since: 1000, stalled: false });
+    expect(after).toEqual({ since: 1000, stalled: true });
+  });
+
+  it("clears as soon as the media has data again", () => {
+    expect(trackStall(1000, false, 5000)).toEqual({ since: null, stalled: false });
+    expect(trackStall(null, true, 6000)).toEqual({ since: 6000, stalled: false });
+  });
+});
+
+describe("preview audio", () => {
+  function voice(clip: number, start: number, source = clip) {
+    return {
+      clip_id: `c${clip}`, audio_path: `versions/audio/U${source}_v1_orig.wav`,
+      start_us: start * 1e6, duration_us: 4e6,
+    };
+  }
+
+  function renderPreview(narrations: ReturnType<typeof voice>[], clips: EditTimelinePreviewMedia["schedule"]["clips"] = []) {
+    const { play, pause } = stubMediaElementPlayback();
+    const playing = new WeakSet<HTMLMediaElement>();
+    play.mockImplementation(async function (this: HTMLMediaElement) { playing.add(this); });
+    pause.mockImplementation(function (this: HTMLMediaElement) { playing.delete(this); });
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return !playing.has(this);
+    });
+    const audio = vi.spyOn(globalThis, "Audio");
+    const url = (item: AudioPlacement) => item.sourceId;
+    const media: EditTimelinePreviewMedia = {
+      timeline_id: "tl-00000001", revision: 1, narration: "with_narration",
+      schedule: { duration_us: 120e6, clips, narrations, subtitles: [], bgm: [] },
+    };
+    const videoUrl = (clip: typeof clips[number]) => clip.video_path;
+    const props = (view: EditTimelinePreviewMedia) => ({ view, placements: audioPlacements(view) });
+    const { result, rerender, unmount } = renderHook(
+      ({ view, placements }) => usePreviewPlayer(view, videoUrl, placements, url),
+      { initialProps: props(media) },
+    );
+    return {
+      result,
+      elements: audio.mock.instances,
+      seek: (at: number) => act(() => result.current.seek(at)),
+      revise: (items: typeof narrations) => rerender(props({ ...media, revision: 2, schedule: { ...media.schedule, narrations: items } })),
+      unmount,
+    };
+  }
+
+  function playingPreview() {
+    vi.useFakeTimers();
+    const preview = renderPreview([voice(1, 0)], [{
+      clip_id: "c1", unit_id: "U1", video_path: "U1.mp4", video_version: 1, content_version_id: null,
+      is_image: false, media_duration_us: 6e6, missing_us: 0, start_us: 0, source_in_us: 2e6,
+      source_duration_us: 4e6, volume: 1, hold_us: 0, transition_to_next: null, fade_in_us: 0, fade_out_us: 0,
+    }]);
+    const stage = document.createElement("div");
+    preview.result.current.attachStage(stage);
+    preview.seek(1);
+    const video = stage.querySelector("video")!;
+    Object.defineProperty(video, "readyState", { configurable: true, value: 4 });
+    act(() => preview.result.current.play());
+    act(() => vi.advanceTimersByTime(16));
+    return { ...preview, video, audio: preview.elements[0] };
+  }
+
+  it("silences narration while video is buffering and resumes at the frozen playhead", () => {
+    const { result, video, audio, unmount } = playingPreview();
+    expect(audio.paused).toBe(false);
+    const frozen = result.current.t;
+    Object.defineProperty(video, "readyState", { value: 2 });
+    act(() => vi.advanceTimersByTime(500));
+    expect(result.current.buffering).toBe(true);
+    expect(result.current.t).toBe(frozen);
+    expect(audio.paused).toBe(true);
+    expect(audio.muted).toBe(true);
+
+    Object.defineProperty(video, "readyState", { value: 4 });
+    act(() => vi.advanceTimersByTime(16));
+    expect(result.current.buffering).toBe(false);
+    expect(result.current.t).toBeGreaterThan(frozen);
+    expect(audio.paused).toBe(false);
+    expect(audio.muted).toBe(false);
+    expect(Math.abs(audio.currentTime - frozen)).toBeLessThan(1 / 30);
+    unmount();
+  });
+
+  it("applies small seeks to video and narration even during playback or a previous seek", () => {
+    const { video, audio, seek, unmount } = playingPreview();
+    seek(1.2);
+    expect.soft(video.currentTime).toBeCloseTo(3.2);
+    expect.soft(audio.currentTime).toBeCloseTo(1.2);
+
+    Object.defineProperty(audio, "seeking", { value: true });
+    seek(1.19);
+    expect(video.currentTime).toBeCloseTo(3.19);
+    expect(audio.currentTime).toBeCloseTo(1.19);
+    unmount();
+  });
+
+  it("reuses a snapshot across revisions and keeps independent playheads for overlapping voices", () => {
+    const { elements, seek, revise, unmount } = renderPreview([voice(1, 0), voice(2, 20, 1)]);
+    expect(elements).toHaveLength(1);
+    revise(Array.from({ length: 6 }, (_, i) => voice(i + 3, i / 2, 1)));
+    expect(elements).toHaveLength(1);
+    seek(3);
+    expect(elements.map((element) => element.currentTime).sort()).toEqual([0.5, 1, 1.5, 2, 2.5, 3]);
+    seek(10);
+    expect(elements.filter((element) => element.hasAttribute("src")).length).toBeLessThanOrEqual(4);
+    unmount();
+    expect(elements.every((element) => !element.hasAttribute("src"))).toBe(true);
+  });
+
+  it("evicts the least recently used buffer before loading a fifth distant source", () => {
+    const { elements, seek, unmount } = renderPreview(Array.from({ length: 5 }, (_, i) => voice(i + 1, i * 20)));
+    for (const at of [20, 40, 60, 0, 80]) seek(at);
+    expect(elements[0]).toHaveAttribute("src", "versions/audio/U1_v1_orig.wav");
+    expect(elements[1]).not.toHaveAttribute("src");
+    expect(elements.filter((element) => element.hasAttribute("src"))).toHaveLength(4);
+    unmount();
+  });
+});

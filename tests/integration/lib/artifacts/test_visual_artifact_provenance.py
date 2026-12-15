@@ -1,0 +1,682 @@
+import json
+import unicodedata
+from copy import deepcopy
+from pathlib import Path
+from typing import Literal
+
+import pytest
+
+from lib.artifacts.artifact_manifest import (
+    ArtifactBasis,
+    ArtifactKey,
+    ArtifactManifest,
+    ArtifactStatus,
+    ProjectArtifactManifestAdapter,
+    compose_video_artifact_basis,
+)
+from lib.artifacts.input_gap import InputGap
+from lib.artifacts.visual_artifact_provenance import (
+    GridStoryboardVisual,
+    VisualReference,
+    build_asset_sheet_visual_basis,
+    build_grid_composite_visual_basis,
+    build_grid_member_storyboard_visual_basis,
+    build_reference_video_artifact_visual_basis,
+    build_storyboard_image_visual_basis,
+    build_storyboard_video_artifact_visual_basis,
+)
+from lib.project.asset_derivatives import build_derivative_sheet_basis
+from lib.script.reference_video.request_projection import ResolvedReferenceAsset
+from lib.script.script_models import ReferenceResource
+
+
+@pytest.mark.parametrize("asset_type", ["character", "scene", "prop", "product"])
+def test_asset_sheet_visual_basis_tracks_only_formal_visual_inputs(tmp_path: Path, asset_type: str) -> None:
+    first_reference = tmp_path / "first.png"
+    same_reference = tmp_path / "same.png"
+    changed_reference = tmp_path / "changed.png"
+    first_reference.write_bytes(b"same visual bytes")
+    same_reference.write_bytes(b"same visual bytes")
+    changed_reference.write_bytes(b"changed visual bytes")
+
+    def build(reference: Path, *, description: str = "银发旅人", aspect_ratio: str = "16:9", style: str = "水墨"):
+        return build_asset_sheet_visual_basis(
+            asset_type=asset_type,
+            asset_id="Hiếu",
+            description=description,
+            style=style,
+            style_description="淡彩",
+            aspect_ratio=aspect_ratio,
+            references=(
+                VisualReference(
+                    path=reference,
+                    role="source",
+                    logical_type=asset_type,
+                    logical_id="Hiếu",
+                    kind="original",
+                ),
+            ),
+        )
+
+    baseline = build(first_reference)
+
+    assert build(same_reference).digest == baseline.digest
+    assert build(changed_reference).digest != baseline.digest
+    assert build(first_reference, description="黑发旅人").digest != baseline.digest
+    assert build(first_reference, aspect_ratio="9:16").digest != baseline.digest
+    if asset_type == "product":
+        assert build(first_reference, style="写实摄影").digest == baseline.digest
+    else:
+        assert build(first_reference, style="写实摄影").digest != baseline.digest
+
+
+def test_asset_sheet_visual_basis_uses_canonical_asset_identity(tmp_path: Path) -> None:
+    reference = tmp_path / "reference.png"
+    reference.write_bytes(b"visual")
+    nfc_name = unicodedata.normalize("NFC", "Hiếu")
+    nfd_name = unicodedata.normalize("NFD", nfc_name)
+
+    first = build_asset_sheet_visual_basis(
+        asset_type="character",
+        asset_id=nfc_name,
+        description="主角",
+        style="",
+        style_description="",
+        aspect_ratio="16:9",
+        references=(
+            VisualReference(
+                path=reference,
+                role="source",
+                logical_type="character",
+                logical_id=nfc_name,
+            ),
+        ),
+    )
+    same = build_asset_sheet_visual_basis(
+        asset_type="character",
+        asset_id=nfd_name,
+        description="主角",
+        style="",
+        style_description="",
+        aspect_ratio="16:9",
+        references=(
+            VisualReference(
+                path=reference,
+                role="source",
+                logical_type="character",
+                logical_id=nfd_name,
+            ),
+        ),
+    )
+
+    assert nfc_name != nfd_name
+    assert same.digest == first.digest
+
+
+def test_storyboard_image_basis_projects_content_canvas_and_actual_references(tmp_path: Path) -> None:
+    character_sheet = tmp_path / "character.png"
+    changed_sheet = tmp_path / "changed-character.png"
+    character_sheet.write_bytes(b"character-v1")
+    changed_sheet.write_bytes(b"character-v2")
+
+    def build(
+        *,
+        image_prompt: object | None = None,
+        style: str = "水墨",
+        aspect_ratio: str = "16:9",
+        sheet: Path = character_sheet,
+    ):
+        return build_storyboard_image_visual_basis(
+            resource_id="E1S01",
+            image_prompt=image_prompt or "阿黎站在雨中",
+            style=style,
+            aspect_ratio=aspect_ratio,
+            references=(
+                VisualReference(
+                    path=sheet,
+                    role="asset_sheet",
+                    logical_type="character",
+                    logical_id="阿黎",
+                ),
+            ),
+        )
+
+    baseline = build()
+
+    assert build(style="写实").digest != baseline.digest
+    assert build(sheet=changed_sheet).digest != baseline.digest
+    assert build(aspect_ratio="9:16").digest != baseline.digest
+    assert build(image_prompt="阿黎走出雨幕").digest != baseline.digest
+
+
+def _grid_members(*, second_image: str = "雨巷", first_action: str = "阿黎转身") -> tuple[GridStoryboardVisual, ...]:
+    return (
+        GridStoryboardVisual(
+            resource_id="E1S01",
+            image_prompt="屋顶",
+            video_prompt=first_action,
+        ),
+        GridStoryboardVisual(
+            resource_id="E1S02",
+            image_prompt=second_image,
+            video_prompt="推门",
+        ),
+        GridStoryboardVisual(
+            resource_id="E1S03",
+            image_prompt="门厅",
+            video_prompt="灯熄灭",
+        ),
+    )
+
+
+def test_grid_composite_and_member_bases_keep_member_changes_local(tmp_path: Path) -> None:
+    group_reference = tmp_path / "character.png"
+    composite = tmp_path / "grid.png"
+    group_reference.write_bytes(b"character")
+    composite.write_bytes(b"grid-v1")
+    references = (
+        VisualReference(
+            path=group_reference,
+            role="asset_sheet",
+            logical_type="character",
+            logical_id="阿黎",
+        ),
+    )
+    members = _grid_members()
+    changed_second = _grid_members(second_image="雪巷")
+
+    def composite_basis(current_members: tuple[GridStoryboardVisual, ...]):
+        return build_grid_composite_visual_basis(
+            group_id="grid_1",
+            members=current_members,
+            rows=2,
+            columns=2,
+            style="水墨",
+            grid_aspect_ratio="1:1",
+            references=references,
+        )
+
+    def member_basis(current_members: tuple[GridStoryboardVisual, ...], cell_index: int):
+        return build_grid_member_storyboard_visual_basis(
+            group_id="grid_1",
+            members=current_members,
+            cell_index=cell_index,
+            composite_image=composite,
+            rows=2,
+            columns=2,
+            style="水墨",
+            member_aspect_ratio="16:9",
+            references=references,
+        )
+
+    group = composite_basis(members)
+    first = member_basis(members, 0)
+    second = member_basis(members, 1)
+
+    assert composite_basis(changed_second).digest != group.digest
+    assert member_basis(changed_second, 0).digest == first.digest
+    assert member_basis(changed_second, 1).digest != second.digest
+
+
+def test_grid_member_tracks_transition_source_and_replaced_composite(tmp_path: Path) -> None:
+    composite = tmp_path / "grid.png"
+    composite.write_bytes(b"grid-v1")
+    members = _grid_members()
+
+    def build(current_members: tuple[GridStoryboardVisual, ...], cell_index: int):
+        return build_grid_member_storyboard_visual_basis(
+            group_id="grid_1",
+            members=current_members,
+            cell_index=cell_index,
+            composite_image=composite,
+            rows=2,
+            columns=2,
+            style="水墨",
+            member_aspect_ratio="16:9",
+        )
+
+    first = build(members, 0)
+    second = build(members, 1)
+    changed_transition = _grid_members(first_action="阿黎跃下屋顶")
+
+    assert build(changed_transition, 0).digest == first.digest
+    assert build(changed_transition, 1).digest != second.digest
+
+    composite.write_bytes(b"grid-v2")
+
+    assert build(members, 0).digest != first.digest
+    assert build(members, 1).digest != second.digest
+
+
+def _style_bound_bases(tmp_path: Path, *, style_description: str | None) -> tuple[str, str, str]:
+    """宫格联合图、切格分镜、参考视频三类依据的固定输入；``None`` 表示调用方不传描述。
+
+    宫格以纯文本正文计算，旧快照仍可以按历史版本读取。
+    """
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    reference = tmp_path / "ref.png"
+    composite = tmp_path / "grid.png"
+    reference.write_bytes(b"visual")
+    composite.write_bytes(b"grid-v1")
+    references = (VisualReference(path=reference, role="asset_sheet", logical_type="character", logical_id="阿黎"),)
+    described: dict[str, str] = {} if style_description is None else {"style_description": style_description}
+    composite_basis = build_grid_composite_visual_basis(
+        group_id="grid_1",
+        members=_grid_members(),
+        rows=2,
+        columns=2,
+        style="水墨",
+        grid_aspect_ratio="1:1",
+        references=references,
+        asset_names=True,
+        **described,
+    )
+    member_basis = build_grid_member_storyboard_visual_basis(
+        group_id="grid_1",
+        members=_grid_members(),
+        cell_index=1,
+        composite_image=composite,
+        rows=2,
+        columns=2,
+        style="水墨",
+        member_aspect_ratio="16:9",
+        references=references,
+        asset_names=True,
+        **described,
+    )
+    video_basis = build_reference_video_artifact_visual_basis(
+        unit={"unit_id": "E1U01", "text": "阿黎走入雨巷"},
+        request_assets=(_request_asset(reference, asset_type="character", name="阿黎"),),
+        style="水墨",
+        aspect_ratio="9:16",
+        **described,
+    )
+    return composite_basis.digest, member_basis.digest, video_basis.digest
+
+
+_EMPTY_DESCRIPTION_STYLE_BOUND_DIGESTS = (
+    "sha256-v1:eaf28bb72f41ab67d7daf35e09c76f0d06dbd38c16c67bf5636d63bbb63d7345",
+    "sha256-v1:70883f8af46101d39ce92c4297b51bd381e8c24ec5f72ce0b939929c7209214c",
+    "sha256-v1:32958d73d0a053a82bc86176f62ea977e5f9c10d97498c09b5a99f683d62b575",
+)
+
+
+@pytest.mark.parametrize("style_description", [None, "", "  \n"], ids=["omitted", "empty", "blank"])
+def test_grid_and_reference_video_bases_without_style_description_keep_fixed_digests(
+    tmp_path: Path, style_description: str | None
+) -> None:
+    """描述为空的项目，三类依据的摘要固定样本不变：存量产物不因补记描述翻过期。"""
+    assert _style_bound_bases(tmp_path, style_description=style_description) == _EMPTY_DESCRIPTION_STYLE_BOUND_DIGESTS
+
+
+def test_storyboard_video_visual_basis_tracks_prompt_canvas_and_frame(tmp_path: Path) -> None:
+    start = tmp_path / "start.png"
+    end = tmp_path / "end.png"
+    start.write_bytes(b"start-frame")
+    end.write_bytes(b"end-frame")
+    prompt = "阿黎推开门"
+
+    def build(*, current_prompt: object = prompt, current_start: Path = start, aspect_ratio: str = "16:9"):
+        return build_storyboard_video_artifact_visual_basis(
+            resource_id="E1S01",
+            visual_prompt=current_prompt,
+            storyboard_image=current_start,
+            end_frame_image=end,
+            aspect_ratio=aspect_ratio,
+        )
+
+    baseline = build()
+    assert build(current_prompt="阿黎关上门").digest != baseline.digest
+    assert build(aspect_ratio="9:16").digest != baseline.digest
+
+    start.write_bytes(b"changed-start-frame")
+
+    assert build().digest != baseline.digest
+
+
+def test_storyboard_video_visual_basis_tracks_end_frame_presence_and_bytes(tmp_path: Path) -> None:
+    start = tmp_path / "start.png"
+    end = tmp_path / "end.png"
+    start.write_bytes(b"start")
+    end.write_bytes(b"end-v1")
+
+    def build(current_end: Path | None):
+        return build_storyboard_video_artifact_visual_basis(
+            resource_id="E1S01",
+            visual_prompt="起身",
+            storyboard_image=start,
+            end_frame_image=current_end,
+            aspect_ratio="16:9",
+        )
+
+    without_end = build(None)
+    with_end = build(end)
+
+    assert with_end.digest != without_end.digest
+
+    end.write_bytes(b"end-v2")
+
+    assert build(end).digest != with_end.digest
+
+
+def _request_asset(
+    path: Path,
+    *,
+    asset_type: Literal["product", "character", "scene", "prop"],
+    name: str,
+    kind: str = "asset",
+) -> ResolvedReferenceAsset:
+    return ResolvedReferenceAsset(
+        path=path,
+        reference=ReferenceResource(type=asset_type, name=name),
+        kind=kind,
+    )
+
+
+def test_reference_video_visual_basis_uses_unit_visual_text_and_actual_request_assets(tmp_path: Path) -> None:
+    character = tmp_path / "character.png"
+    scene = tmp_path / "scene.png"
+    clamped = tmp_path / "clamped.png"
+    character.write_bytes(b"character")
+    scene.write_bytes(b"scene")
+    clamped.write_bytes(b"unused")
+    unit = {
+        "unit_id": "E1U01",
+        "text": "中景，@[阿黎]站在屋檐下\n@[阿黎]：{快走。}\n特写，雨滴划过窗面\n{夜色吞没街道。}",
+        "shot_ids": ["legacy-shot"],
+        "source_signature": "legacy-source",
+        "derived_group": "legacy-group",
+        "duration_seconds": 8,
+        "utterances": [{"kind": "voiceover", "text": "声音事实"}],
+    }
+    request_assets = (
+        _request_asset(character, asset_type="character", name="阿黎", kind="sheet"),
+        _request_asset(scene, asset_type="scene", name="雨巷", kind="sheet"),
+    )
+
+    def build(
+        *,
+        current_unit: dict[str, object] = unit,
+        current_assets: tuple[ResolvedReferenceAsset, ...] = request_assets,
+        style: str = "水墨",
+        aspect_ratio: str = "9:16",
+    ):
+        return build_reference_video_artifact_visual_basis(
+            unit=current_unit,
+            request_assets=current_assets,
+            style=style,
+            aspect_ratio=aspect_ratio,
+        )
+
+    baseline = build()
+    changed_speech_and_legacy = build(
+        current_unit={
+            **unit,
+            "text": "中景，@[阿黎]站在屋檐下\n@[阿黎]：{别走。}\n特写，雨滴划过窗面\n{另一句画外音。}",
+            "shot_ids": ["other-legacy-shot"],
+            "source_signature": "other-source",
+            "derived_group": "other-group",
+            "duration_seconds": 12,
+            "utterances": [{"kind": "dialogue", "text": "另一声音事实"}],
+        }
+    )
+    with_speech_only_line = build(
+        current_unit={
+            **unit,
+            "text": (
+                "中景，@[阿黎]站在屋檐下\n@[阿黎]：{快走。}\n@[阿黎]：{新插入的台词。}\n"
+                "{新插入的画外音。}\n特写，雨滴划过窗面\n{夜色吞没街道。}"
+            ),
+        }
+    )
+
+    assert changed_speech_and_legacy.digest == baseline.digest
+    assert with_speech_only_line.digest == baseline.digest
+    assert (
+        build(
+            current_unit={
+                **unit,
+                "text": "近景，@[阿黎]跑出屋檐\n@[阿黎]：{快走。}\n特写，雨滴划过窗面\n{夜色吞没街道。}",
+            }
+        ).digest
+        != baseline.digest
+    )
+    assert build(current_unit={**unit, "unit_id": "E1U02"}).digest != baseline.digest
+    assert build(style="写实").digest != baseline.digest
+    assert build(aspect_ratio="16:9").digest != baseline.digest
+
+    clamped.write_bytes(b"changed-but-still-clamped")
+
+    assert build().digest == baseline.digest
+
+
+def test_reference_video_visual_basis_tracks_request_asset_identity_order_and_bytes(tmp_path: Path) -> None:
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    unit = {"unit_id": "E1U01", "text": "阿黎走入雨巷"}
+    assets = (
+        _request_asset(first, asset_type="character", name="阿黎"),
+        _request_asset(second, asset_type="scene", name="雨巷"),
+    )
+
+    def build(current_assets: tuple[ResolvedReferenceAsset, ...]):
+        return build_reference_video_artifact_visual_basis(
+            unit=unit,
+            request_assets=current_assets,
+            style="水墨",
+            aspect_ratio="9:16",
+        )
+
+    baseline = build(assets)
+
+    assert build(tuple(reversed(assets))).digest != baseline.digest
+    assert (
+        build((_request_asset(first, asset_type="character", name="另一个角色"), assets[1])).digest != baseline.digest
+    )
+
+    first.write_bytes(b"changed-first")
+
+    assert build(assets).digest != baseline.digest
+
+
+def test_video_components_compare_through_one_manifest_entry(tmp_path: Path) -> None:
+    project_path = tmp_path / "project"
+    video_path = project_path / "videos" / "scene_E1S01.mp4"
+    paid_version = project_path / "versions" / "videos" / "E1S01" / "1.mp4"
+    video_path.parent.mkdir(parents=True)
+    paid_version.parent.mkdir(parents=True)
+    video_path.write_bytes(b"selected-video")
+    paid_version.write_bytes(b"paid-version")
+    generated_assets = {
+        "video_clip": "videos/scene_E1S01.mp4",
+        "video_uri": "provider://paid-job",
+        "versions": ["versions/videos/E1S01/1.mp4"],
+    }
+    untouched_assets = deepcopy(generated_assets)
+    key = ArtifactKey.episode_video(1, "E1S01")
+    manifest = ArtifactManifest(ProjectArtifactManifestAdapter(project_path))
+    visual = ArtifactBasis.build("test/video-visual", kind_version=1, inputs={"frame": "v1"})
+    speech = ArtifactBasis.build("test/video-speech", kind_version=1, inputs={"line": "v1"})
+    duration = ArtifactBasis.build("test/video-duration", kind_version=1, inputs={"seconds": 8})
+    baseline = compose_video_artifact_basis(visual=visual, speech=speech, duration=duration)
+    manifest.register(key, artifact_path="videos/scene_E1S01.mp4", basis=baseline)
+
+    variants = (
+        compose_video_artifact_basis(
+            visual=ArtifactBasis.build("test/video-visual", kind_version=1, inputs={"frame": "v2"}),
+            speech=speech,
+            duration=duration,
+        ),
+        compose_video_artifact_basis(
+            visual=visual,
+            speech=ArtifactBasis.build("test/video-speech", kind_version=1, inputs={"line": "v2"}),
+            duration=duration,
+        ),
+        compose_video_artifact_basis(
+            visual=visual,
+            speech=speech,
+            duration=ArtifactBasis.build("test/video-duration", kind_version=1, inputs={"seconds": 12}),
+        ),
+    )
+
+    assert (
+        manifest.compare(key, artifact_path="videos/scene_E1S01.mp4", basis=baseline).status is ArtifactStatus.CURRENT
+    )
+    for changed in variants:
+        comparison = manifest.compare(key, artifact_path="videos/scene_E1S01.mp4", basis=changed)
+        assert comparison.status is ArtifactStatus.STALE
+        assert comparison.usable
+    assert generated_assets == untouched_assets
+    assert video_path.read_bytes() == b"selected-video"
+    assert paid_version.read_bytes() == b"paid-version"
+    assert ProjectArtifactManifestAdapter(project_path).get_entry(ArtifactKey.episode_audio(1, "E1S01")) is None
+
+
+_COMPLETE_INPUT_DIGESTS = {
+    "asset": "sha256-v1:cef57d4f7802240b4d935f5bdeaf53bb2fc9f26d38f3b64f29895d17db3f8d8f",
+    "storyboard": "sha256-v1:8338dd08f5bfcc42c53a595d7924dd74d94e9d055960741925158546b8b8a451",
+    "derivative": "sha256-v1:7ef038ef4a89c540b44daad246ec90c458c664ac950a818bb0a1815f5ee64e7d",
+    "grid": "sha256-v1:25c6b6d5359f1bd550316f449e0ce888332ecc0c994dd64d039de34eb6b03141",
+    "video_visual": "sha256-v1:58f75885f2a848814644d9459147a6474987bed67b1eb05399f6ed25a7da25eb",
+}
+
+
+def _complete_input_digests(tmp_path: Path, *, absent: tuple[InputGap, ...] = ()) -> dict[str, str]:
+    """以纯文本测试分镜图、宫格与视频依据，其他固定输入保持不变。"""
+    image = tmp_path / "a.png"
+    end_frame = tmp_path / "b.png"
+    image.write_bytes(b"image-a")
+    end_frame.write_bytes(b"image-b")
+    sheet = VisualReference(path=image, role="asset_sheet", logical_type="character", logical_id="张三", kind="sheet")
+    original = VisualReference(path=image, role="source", logical_type="character", logical_id="张三", kind="original")
+    return {
+        "asset": build_asset_sheet_visual_basis(
+            asset_type="character",
+            asset_id="张三",
+            description="主角",
+            style="写实",
+            style_description="电影感",
+            aspect_ratio="16:9",
+            references=(original,),
+            absent=absent,
+        ).digest,
+        "storyboard": build_storyboard_image_visual_basis(
+            resource_id="E1S1",
+            image_prompt="画面",
+            style="写实",
+            style_description="电影感",
+            aspect_ratio="9:16",
+            references=(sheet,),
+            absent=absent,
+            asset_names=True,
+        ).digest,
+        "derivative": build_derivative_sheet_basis(
+            owner_name="张三",
+            derivative_name="劲装",
+            description="换上劲装",
+            aspect_ratio="16:9",
+            source=sheet,
+            absent=absent,
+        ).digest,
+        "grid": build_grid_composite_visual_basis(
+            group_id="grid_1",
+            members=[GridStoryboardVisual("E1S1", "画面", "走")],
+            rows=1,
+            columns=1,
+            style="写实",
+            grid_aspect_ratio="9:16",
+            style_description="电影感",
+            references=(sheet,),
+            absent=absent,
+            asset_names=True,
+        ).digest,
+        "video_visual": build_storyboard_video_artifact_visual_basis(
+            resource_id="E1S1",
+            visual_prompt="走",
+            storyboard_image=image,
+            end_frame_image=end_frame,
+            aspect_ratio="9:16",
+            absent=absent,
+        ).digest,
+    }
+
+
+def test_complete_inputs_have_stable_digests(tmp_path: Path) -> None:
+    """输入完整时依据不写缺席键。"""
+    assert _complete_input_digests(tmp_path) == _COMPLETE_INPUT_DIGESTS
+
+
+def test_a_recorded_gap_changes_every_basis_digest(tmp_path: Path) -> None:
+    """同样的输入值多一处缺席记录，依据就不同：补齐缺口让按缺口登记的产物判过期。"""
+    gapped = _complete_input_digests(tmp_path, absent=(InputGap("sheet_missing", "prop", "铜铃"),))
+    for kind, digest in gapped.items():
+        assert digest != _COMPLETE_INPUT_DIGESTS[kind], kind
+
+
+def _named_image_bases(tmp_path: Path, name: str, *, asset_names: bool = False, sheet: bytes = b"sheet") -> dict:
+    """引用同一张角色资产图的分镜图、宫格联合图与切格分镜；正文用 ``@[name]`` 指认它。"""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    image = tmp_path / "sheet.png"
+    image.write_bytes(sheet)
+    composite = tmp_path / "grid.png"
+    composite.write_bytes(b"composite")
+    previous = tmp_path / "previous.png"
+    previous.write_bytes(b"previous")
+    references = (
+        VisualReference(path=image, role="asset_sheet", logical_type="character", logical_id=name, kind="sheet"),
+        VisualReference(path=previous, role="previous_storyboard", logical_type="storyboard", logical_id="E1S00"),
+    )
+    members = [
+        GridStoryboardVisual("E1S1", f"@[{name}]推门，@[路人]回头", "走"),
+        GridStoryboardVisual("E1S2", f"@[{name}]坐下", "坐"),
+    ]
+    grid_references = references[:1]
+    return {
+        "storyboard": build_storyboard_image_visual_basis(
+            resource_id="E1S1",
+            image_prompt=f"@[{name}]推门，@[路人]回头",
+            style="写实",
+            aspect_ratio="9:16",
+            references=references,
+            asset_names=asset_names,
+        ),
+        "grid": build_grid_composite_visual_basis(
+            group_id="grid_1",
+            members=members,
+            rows=1,
+            columns=2,
+            style="写实",
+            grid_aspect_ratio="18:16",
+            references=grid_references,
+            asset_names=asset_names,
+        ),
+        "member": build_grid_member_storyboard_visual_basis(
+            group_id="grid_1",
+            members=members,
+            cell_index=1,
+            composite_image=composite,
+            rows=1,
+            columns=2,
+            style="写实",
+            member_aspect_ratio="9:16",
+            references=grid_references,
+            asset_names=asset_names,
+        ),
+    }
+
+
+def test_storyboard_and_grid_bases_do_not_depend_on_asset_names(tmp_path: Path) -> None:
+    """模型看到的是「图N」而不是资产名：只改名不改依据，换图仍改依据。"""
+    alice = _named_image_bases(tmp_path / "alice", "Alice")
+    alicia = _named_image_bases(tmp_path / "alicia", "Alicia")
+    redrawn = _named_image_bases(tmp_path / "redrawn", "Alicia", sheet=b"redrawn")
+
+    for kind, basis in alice.items():
+        assert alicia[kind].digest == basis.digest, kind
+        assert redrawn[kind].digest != basis.digest, kind
+        assert "Alice" not in basis.normalized_bytes().decode("utf-8"), kind
+    inputs = json.loads(alice["storyboard"].normalized_bytes())["inputs"]
+    assert inputs["image_prompt"] == "图1推门，@[路人]回头"
+    assert inputs["references"][1]["logical_identity"] == {"type": "storyboard", "id": "E1S00"}

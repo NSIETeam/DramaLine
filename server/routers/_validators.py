@@ -1,0 +1,90 @@
+"""共享校验函数，供多个 router 复用。"""
+
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+
+from lib.catalog.errors import ModelNotInCatalogError
+from lib.config.resolver import (
+    ConfigResolver,
+    VideoBucketCapabilityError,
+    VideoGenerationType,
+)
+from lib.infra.api_errors import BadRequestError
+from server.services.project.backend_validation import (
+    validate_backend_value as validate_backend_value,
+)
+from server.services.project.backend_validation import (
+    validate_text_tier_reasoning_efforts as validate_text_tier_reasoning_efforts,
+)
+
+
+def split_video_backend_query(video_backend: str) -> tuple[str, str]:
+    """把能力查询的 ``video_backend`` 查询参数拆成 ``(provider_id, model_id)``。
+
+    只接受 ``provider/model``：裸 provider 不按目录推荐补模型（ADR 0013），与解析链同口径。拆不出两段时抛
+    ``BadRequestError``（``video_backend_malformed``）。
+    """
+    provider_id, _, model_id = video_backend.partition("/")
+    if not provider_id or not model_id:
+        raise BadRequestError("video_backend_malformed", value=video_backend)
+    return provider_id, model_id
+
+
+def reject_retired_query_params(request: Request, *names: str) -> None:
+    """已删除的查询参数按未知字段拒收（422），与请求体 ``extra="forbid"`` 的拒收同形。"""
+
+    errors = [
+        {
+            "type": "extra_forbidden",
+            "loc": ("query", name),
+            "msg": "Extra inputs are not permitted",
+            "input": request.query_params[name],
+        }
+        for name in names
+        if name in request.query_params
+    ]
+    if errors:
+        raise RequestValidationError(errors)
+
+
+async def require_video_bucket_capability(project: dict, generation_type: VideoGenerationType) -> None:
+    """视频生成入口预检：按任务类型桶解析全局 + 项目配置并过解析闸（ADR 0015）。
+
+    解析出的模型缺该桶所需能力、或配置引用已不可用（模型被删 / 能力被改 / 供应商被删）时抛
+    ``BadRequestError``（app 级 handler 本地化为 400），让用户在提交入口即看到修复指引，而不是
+    任务面板里的异步失败。引用的模型不在供应商清单中（``ModelNotInCatalogError``）同属此类，原样
+    抛出，由它的 app 级 handler 返回要求重新选择模型的 400。worker 执行时仍经同一解析闸独立校验，
+    预检失效不放行执行。其余解析失败（如未配置任何供应商）沿用既有行为，留给 worker 在任务面板暴露。
+    """
+    from lib.db import async_session_factory
+    from lib.video_runtime.resolution import VideoRuntime
+
+    try:
+        await VideoRuntime(ConfigResolver(async_session_factory)).read_bucket(project, generation_type)
+    except VideoBucketCapabilityError as exc:
+        raise BadRequestError(exc.code, **exc.params) from exc
+    except ModelNotInCatalogError:
+        raise
+    except ValueError:
+        return
+
+
+async def require_audio_switch_supported(project: dict, generation_type: VideoGenerationType) -> None:
+    """视频生成入口预检：成片恒有声的模型不接受「关闭音频」的配置。
+
+    这类模型在该执行路径上没有音轨开关可下发（音轨形态 ``always_on``），关闭意图无法抵达供应商，
+    却会让编排层按无声路径裁掉全部音色约束——用户拿到的是失去音色约束的有声成片。提交入口
+    显式拒绝并说明修复路径，比让请求带着不可能实现的意图执行下去更可用。
+
+    设置界面已按同一判据禁用开关，此处覆盖存量配置里已存「关闭」的项目。判据取自
+    :func:`server.services.tasks.video_caps.resolve_audio_switch_conflict`，与 Agent 入队路径同源；
+    解析失败一律放行（与 :func:`require_video_bucket_capability` 同口径），不把配置解析问题
+    升级为提交期拒绝。
+    """
+    from server.services.tasks.video_caps import resolve_audio_switch_conflict
+
+    conflict = await resolve_audio_switch_conflict(project, generation_type)
+    if conflict is None:
+        return
+    provider_id, model_id = conflict
+    raise BadRequestError("video_audio_switch_not_supported", provider=provider_id, model=model_id)

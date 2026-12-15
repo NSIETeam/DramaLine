@@ -1,0 +1,101 @@
+---
+id: agent-engines
+title: Agent Engines, MCP, and Memory
+sidebar_position: 9
+---
+
+# Agent Engines, MCP, and Memory {#agent-engines}
+
+ArcReel 1.0.0 decouples the embedded ArcReel Agent runtime from the creative capability layer, allowing you to choose across multiple agent engines while sharing one loopback MCP toolset, a unified third-party MCP server registry, cross-engine skills, and dual-scope LLM Wiki memory.
+
+## 1. Multi-Agent Engines and Four-Protocol Routing {#engines-and-routing}
+
+ArcReel ships four engine drivers covering five agent ecosystems:
+
+| Agent Engine | Driver | Supported Sources | Native Fork |
+| --- | --- | --- | --- |
+| Claude Code | `claude_code` | Official subscription OAuth direct connection, unified provider (Anthropic Messages text models) | Supported |
+| Codex | `codex` | Official subscription OAuth direct connection, unified provider (OpenAI Responses text models) | Summary branch |
+| Pi | `pi` | Unified provider (default for OpenAI Chat Completions / Gemini; also supports Anthropic Messages / OpenAI Responses via engine override) | Summary branch |
+| Antigravity | Shared `acp` | Official subscription OAuth direct connection (via shared ACP driver) | Summary branch |
+| Custom Local ACP | Shared `acp` | Local literal command or supported ACP registry entry | Summary branch |
+
+ArcReel Agent supports two source categories:
+
+- **Unified provider API models**: configure any built-in or custom provider under Settings → Providers and enable supported text models to select them directly from the chat composer. ArcReel automatically routes to the matching engine by wire protocol and hides the underlying engine by default, offering a secondary engine override only for multi-engine models:
+  - **Anthropic Messages** → Claude Code by default (overrideable to Pi)
+  - **OpenAI Responses** → Codex by default (overrideable to Pi)
+  - **OpenAI Chat Completions / Gemini** → Pi
+- **Direct Agent connections**: configure official subscription OAuth sign-in or custom local ACP commands under Settings → Agent; the composer displays the engine type explicitly for direct connections.
+
+> Unified provider API keys are injected only into the isolated session subprocess environment or session-scoped temporary config. ArcReel never writes them into the global process environment and never modifies your host CLI configuration files.
+
+You can run multiple sessions bound to different provider credentials or direct Agent connections concurrently within the same project. While a session is idle, you can switch provider models or direct connections on the same engine, reasoning effort, and the four-level permission mode (`approval-required` < `auto-accept-edits` < `auto` < `full-access`, defaulting to `auto`) from the chat composer; to switch to a different underlying engine, start a new session. Models you favorite in the model picker stay favorited across all sessions. If the current engine does not support the selected permission mode, the session uses a safer mode the engine supports, and the chat composer shows the mode in effect and why; if the engine cannot enforce `approval-required`, the session refuses to start instead of downgrading.
+
+When the Agent requests approval to generate storyboard grids, the card lists eligible shots and explains any skips. If a selected shot is missing a storyboard prompt, `generate_grid` submits no tasks for the entire batch. The card shows zero eligible shots. Add the missing prompt and try again. With `submit_generation`, other eligible groups can still run, and only those groups count toward the estimate.
+
+### Queue, steer, and rewrite messages {#queued-messages}
+
+You can send more messages while the agent works. The server keeps pending messages across restarts. You can edit, delete, or reorder them until delivery starts. The server sends the first message once the current turn ends and all questions and approvals have been resolved.
+
+- To add instructions to the current turn, select **Interject** on a pending message. If the engine does not support steering, choose **Run next** to move it to the front of the queue.
+- After an interruption, check the queue. When the session is idle, you can select **Send now**. The server checks events and task receipts. If delivery remains uncertain, the message shows **Unknown** and will not be resent automatically. Check the conversation and tasks before asking for another generation.
+- To rewrite a sent message, clear the remaining pending messages first, then select **Stop and continue from here**. ArcReel tries to fork immediately before that message. If the engine cannot fork at that exact point, a new session receives only a text summary of the earlier conversation and your replacement message. The original session stays available for reading. Existing generation tasks remain accessible and are neither cancelled nor resubmitted.
+
+### CLI Detection and Managed Installation {#cli-lifecycle}
+
+Choose an engine under **Settings → Agent → New Agent**. You can also select an existing connection under **Subscriptions & local** or **Provider models**.
+
+1. Check **Engine status**. If Claude Code, Codex, Pi or Antigravity is missing, click **Install Managed**. Download and verification progress appear in place. Custom local ACP uses your own command.
+2. For a new Agent, choose a connection method supported by the engine. Sign in with a subscription or enter a local ACP command and its arguments. For **Provider models**, select an existing provider connection and a compatible model. If none are available, configure credentials and enable a text model under **Providers**. Manage the API key only there.
+3. Click **Set as default for new sessions**. Adjust reasoning effort and permissions under **New session defaults**. Existing sessions and production models stay unchanged. Expand **Advanced** to adjust session concurrency and the cleanup delay.
+
+ArcReel downloads managed releases from official sources, verifies SHA-256 and installs them under `runtime/managed-cli` in the data directory. Pi uses [official releases](https://github.com/earendil-works/pi/releases). Click **Update** to update a managed installation. A failed check leaves the previous version in place. Sessions using the old version can continue running.
+
+The Docker runtime image includes Node.js. The desktop app supplies it on desktop. Source deployments look for system Node.js on the service and login shell `PATH`. The official standalone Pi release runs directly. For a manual npm installation, use `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`.
+
+When you use a provider API key, ArcReel chooses the key reference format based on the Pi version. If you use a wrapper script, make sure it forwards `--version` and prints the Pi version number. If ArcReel cannot identify the version, use the Pi executable directly or switch to the managed version.
+
+ArcReel checks explicit paths first, then managed installations, then the login shell `PATH`. Clear any explicit path to use the managed version. ArcReel checks explicit paths with `realpath` and rejects paths inside projects or anywhere in the ArcReel data directory outside managed storage.
+
+## 2. OAuth Sign-In and Team Compliance Guidance {#oauth-and-compliance}
+
+Subscription sign-in strictly delegates to each engine's official unmodified CLI flow. ArcReel never reverse-engineers or holds upstream private OAuth client secrets.
+
+### 2.1 Local Browser Sign-In {#oauth-local}
+
+On a workstation with a desktop browser, open Settings → Agent, add a subscription connection, and start sign-in to launch the official browser authorization flow. If you have already signed in via the host terminal, ArcReel detects and reuses the existing login state.
+
+### 2.2 Headless Remote and Docker Sign-In {#oauth-remote}
+
+On a headless Linux server or inside a Docker container, ArcReel presents a device-code flow or an "Open authorization page → paste callback URL" flow directly in the web UI, requiring no SSH terminal access.
+
+To preserve sign-in state across container rebuilds, mount the per-engine state volumes (`claude_data`, `codex_data`, `gemini_data`, `pi_data`); if any connection configures a custom `state_dir` outside those four defaults, mount and persist that directory as well (see [Persistent Directories](../ops/deployment.md#sqlite-volumes) and [Backup and Restore](../ops/deployment.md#backup-and-restore)). On cold resume, when the underlying engine reports an explicit account identity (such as an email or account ID), ArcReel verifies host and account identity and blocks sending on mismatch to prevent silent cross-account mixing; note that when Antigravity does not return an email, identity falls back to `state_dir`, so switching accounts within the same state directory cannot be detected automatically.
+
+### 2.3 Team-Shared Instance Compliance Guidance {#team-compliance}
+
+> **For team-shared self-hosted instances, use commercial / pay-as-you-go (metered) unified provider API keys** permitted for team use instead of sharing a single personal subscription OAuth account or a single-seat personal API subscription plan (for example, Volcengine Ark Agent Plan terms also restrict API keys to single-seat personal use). Always follow the provider's terms of service; metered unified provider keys also let you review estimated costs in Settings → Usage & cost.
+
+## 3. Unified MCP Server Registry {#mcp-registry}
+
+Every embedded session automatically mounts the built-in `arcreel` loopback Streamable HTTP MCP server (listening on `127.0.0.1` only, authenticated via revocable `Authorization: Bearer` headers), sharing the exact same single-source Agent toolset and unified async batch-handle contract with external `/mcp`.
+
+Both hosts show the same risk information for shared tools. MCP annotations identify read-only and destructive operations. Tool descriptions distinguish edits from paid generation. A batch takes the highest risk of its operations. The external host decides which calls to allow.
+
+If you have saved permission rules, review them after upgrading. Use `preview_video_generation` to check a quote and `submit_video_generation` to submit a paid batch. Use `create_timeline` to start from a script and `copy_timeline` to copy an existing cut. Use `rename_timeline`, `restore_timeline_revision` and `delete_timeline` to manage timelines. Rules for the old names `generate_videos` and `manage_timeline` do not apply to these tools.
+
+Under **Settings → Agent → Third-party MCP**, select the service scope first. **Entire instance** affects all projects. To change one project, verify the project name before adding a server or overriding an inherited switch. Session overrides apply only to the corresponding session.
+
+- **Three-layer precedence**: instance → project → session overrides, supporting both `stdio` and `http` transports.
+- **Encrypted secret storage**: sensitive environment variables, headers, and client secrets are stored in the server-side `SecretStore` or expanded via `${ENV_VAR}`, never saved as plaintext in config files.
+- **Read-only local CLI discovery and import**: scans existing Claude Code, Codex, and Antigravity MCP configs on the host for one-click import without ever writing back to external CLI config files. Import automatically strips hardcoded secrets matching built-in sensitive key/header name and value-prefix rules, but custom auth headers outside those patterns may remain in plain fields—review imported environment variables and headers after import and move any sensitive values into encrypted secret fields.
+- **Isolation boundaries**: process-environment filtering ensures third-party MCP subprocesses do not receive `ARCREEL_API_TOKEN` or media provider secrets via environment variables. However, credentials of enabled third-party MCP servers are visible to that session's CLI/MCP runtime environment, and `stdio` subprocesses run as the same OS user as ArcReel with the same file-read permissions (including credential files on disk); see [Container Permissions and Runtime Boundaries](../ops/deployment.md#container-permissions-and-sandbox) and the [threat model](https://github.com/ArcReel/ArcReel/blob/main/docs/security/threat-model.md). Visual review child sessions (`delegate_task(role="review")`) mount no third-party MCP servers and receive a server-enforced read-only `arcreel` MCP token subset; this token restricts the `arcreel` MCP tool surface only and does not restrict host shell or filesystem capabilities of custom local ACP executables, so do not treat it as a general-purpose read-only sandbox.
+
+## 4. Dual-Scope LLM Wiki Memory {#llm-wiki-memory}
+
+ArcReel provides both project memory (`<project>/.arcreel/memory/`) and user memory (`<data_root>/users/<user_id>/memory/`) using a pure Markdown LLM Wiki model shared across all embedded engines and external `/mcp`, with zero extra LLM/Embedding API key or external vector database requirements:
+
+- **Directory structure**: each scope maintains `index.md` (compatible with legacy `MEMORY.md` L0 summary indexes), an append-only `log.md`, and topic pages with lightweight frontmatter and `[[wiki-links]]`.
+- **10 dual-scope MCP tools**: five project-scope and five user-scope tools (`list`, `search`, `read`, `write`, `delete`), maintained autonomously by the authenticated agent following the Ingest / Query / Lint conventions in shared `AGENTS.md`.
+- **Portable search across SQLite and PostgreSQL**: search indexing uses the portable `agent_memory_search_docs` table, incrementally refreshes after UI edits, tool writes, manual disk edits, or trash restores, and can be rebuilt from Markdown at any time.
+- **Project trash semantics**: deleting a project memory entry moves it to the project trash (restorable for 30 days). Project memory is excluded from project ZIP archive exports.

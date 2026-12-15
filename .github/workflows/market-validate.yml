@@ -1,0 +1,74 @@
+name: Market validate
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-validate-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout market source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: market
+          persist-credentials: false
+
+      - name: Checkout ArcReel
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ArcReel/ArcReel
+          ref: main
+          path: arcreel
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          require-checksums: true
+          working-directory: arcreel
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install market tooling
+        working-directory: arcreel
+        run: uv sync --locked --no-dev --package arcreel-market-core
+
+      - name: Generate candidate index (dry run)
+        working-directory: arcreel
+        run: |
+          candidate="${RUNNER_TEMP}/market-candidate"
+          mkdir -p "$candidate"
+          cp -R "${GITHUB_WORKSPACE}/market/." "$candidate/"
+          rm -rf "$candidate/.git"
+          uv run --no-sync python -m scripts.market generate "$candidate" --default-name "${GITHUB_REPOSITORY#*/}"
+
+      - name: Check candidate
+        working-directory: arcreel
+        run: uv run --no-sync python -m scripts.market check "${RUNNER_TEMP}/market-candidate"
+
+      - name: Summarize index changes
+        run: |
+          {
+            # 符号链接不跟随：diff 会把链接目标的内容写进 summary
+            if [ -L market/arcreel-market.json ]; then
+              echo "arcreel-market.json is a symbolic link; it will be replaced by a regular file after merge."
+            elif [ ! -f market/arcreel-market.json ]; then
+              echo "arcreel-market.json will be created after merge."
+            elif diff -u --label committed --label candidate market/arcreel-market.json "${RUNNER_TEMP}/market-candidate/arcreel-market.json" > "${RUNNER_TEMP}/index.diff" 2>&1; then
+              echo "arcreel-market.json is up to date."
+            else
+              echo "arcreel-market.json will be regenerated after merge:"
+              echo
+              echo '```diff'
+              cat "${RUNNER_TEMP}/index.diff"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

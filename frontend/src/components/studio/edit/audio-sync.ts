@@ -1,0 +1,135 @@
+
+import type { EditTimelinePreviewMedia } from "@/types/edit-timeline";
+
+/** 预览里一段要出声的音频：旁白或 BGM，时间为秒，按服务端时间安排换算。 */
+export interface AudioPlacement {
+  id: string;
+  kind: "narration" | "bgm";
+  sourceId: string;
+  start: number;
+  end: number;
+  sourceIn: number;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  name?: string | null;
+}
+
+export const DRIFT_DEADBAND = 0.03;
+export const DRIFT_RESEEK = 0.25;
+export const MAX_RATE_NUDGE = 0.1;
+const NUDGE_GAIN = 1;
+export const AUDIO_LOOKAHEAD = 2;
+export const AUDIO_PRELOAD_AHEAD = 10;
+export const STALL_GRACE_MS = 150;
+
+const HAVE_FUTURE_DATA = 3;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+export function placementGain(placement: AudioPlacement, t: number): number {
+  if (t < placement.start || t >= placement.end) return 0;
+  let envelope = 1;
+  if (placement.fadeIn > 0) envelope = Math.min(envelope, (t - placement.start) / placement.fadeIn);
+  if (placement.fadeOut > 0) envelope = Math.min(envelope, (placement.end - t) / placement.fadeOut);
+  return clamp(placement.volume * envelope, 0, 1);
+}
+
+export function audioPreload(placement: AudioPlacement, t: number): "auto" | "none" {
+  return t >= placement.start - AUDIO_PRELOAD_AHEAD && t < placement.end ? "auto" : "none";
+}
+
+export interface AudioElementState {
+  currentTime: number;
+  paused: boolean;
+  seeking: boolean;
+  ended: boolean;
+}
+
+export interface AudioDirective {
+  play: boolean;
+  seekTo: number | null;
+  playbackRate: number;
+  volume: number;
+}
+
+export function syncAudio(
+  placement: AudioPlacement,
+  t: number,
+  running: boolean,
+  element: AudioElementState,
+  explicitSeek = false,
+): AudioDirective {
+  const active = t >= placement.start && t < placement.end;
+  if (!active) {
+    const upcoming = t < placement.start && placement.start - t <= AUDIO_LOOKAHEAD;
+    const misplaced = Math.abs(element.currentTime - placement.sourceIn) > DRIFT_DEADBAND;
+    return {
+      play: false,
+      seekTo: upcoming && misplaced && !element.seeking ? placement.sourceIn : null,
+      playbackRate: 1,
+      volume: 0,
+    };
+  }
+  const expected = placement.sourceIn + (t - placement.start);
+  const drift = element.currentTime - expected;
+  const volume = running ? placementGain(placement, t) : 0;
+  // 拖动时以最新落点为准，允许覆盖尚未完成的寻址。普通帧只校正漂移。
+  const tolerance = explicitSeek ? 0 : DRIFT_DEADBAND;
+  const outOfSync = Math.abs(drift) > tolerance;
+  if (element.seeking && !explicitSeek) return { play: running, seekTo: null, playbackRate: 1, volume };
+  if (element.ended && expected >= element.currentTime - tolerance) {
+    return { play: false, seekTo: null, playbackRate: 1, volume: 0 };
+  }
+  if (explicitSeek || !running || element.paused) {
+    return { play: running, seekTo: outOfSync ? expected : null, playbackRate: 1, volume };
+  }
+  if (Math.abs(drift) > DRIFT_RESEEK) return { play: true, seekTo: expected, playbackRate: 1, volume };
+  const playbackRate = outOfSync ? 1 - clamp(drift * NUDGE_GAIN, -MAX_RATE_NUDGE, MAX_RATE_NUDGE) : 1;
+  return { play: true, seekTo: null, playbackRate, volume };
+}
+
+export interface MediaReadiness {
+  readyState: number;
+  seeking: boolean;
+  errored: boolean;
+  ended: boolean;
+}
+
+export function mediaWaiting(media: MediaReadiness): boolean {
+  return !media.errored && !media.ended && (media.seeking || media.readyState < HAVE_FUTURE_DATA);
+}
+
+export interface StallState {
+  since: number | null;
+  stalled: boolean;
+}
+
+export function trackStall(since: number | null, waiting: boolean, now: number): StallState {
+  if (!waiting) return { since: null, stalled: false };
+  const start = since ?? now;
+  return { since: start, stalled: now - start >= STALL_GRACE_MS };
+}
+
+/** 服务端时间安排里的旁白与 BGM，换算成按秒同步的出声段。 */
+export function audioPlacements(
+  media: EditTimelinePreviewMedia | null,
+  bgmNames?: ReadonlyMap<string, string | null>,
+): AudioPlacement[] {
+  if (!media) return [];
+  return [
+    ...media.schedule.narrations.map((item) => ({
+      id: `narration-${item.clip_id}`, kind: "narration" as const, sourceId: item.audio_path,
+      start: item.start_us / 1e6, end: (item.start_us + item.duration_us) / 1e6,
+      sourceIn: 0, volume: 1, fadeIn: 0, fadeOut: 0,
+    })),
+    ...media.schedule.bgm.map((item) => ({
+      id: `bgm-${item.clip_id}`, kind: "bgm" as const, sourceId: item.audio_path, name: bgmNames?.get(item.clip_id),
+      start: item.start_us / 1e6, end: (item.start_us + item.duration_us) / 1e6,
+      sourceIn: item.source_in_us / 1e6, volume: item.volume,
+      fadeIn: item.fade_in_us / 1e6, fadeOut: item.fade_out_us / 1e6,
+    })),
+  ];
+}

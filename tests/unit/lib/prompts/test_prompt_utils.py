@@ -1,0 +1,73 @@
+from typing import ClassVar
+
+from lib.prompts.prompt_utils import (
+    render_storyboard_video_prompt,
+    split_avoid_lines,
+    utterances_to_dialogue,
+)
+
+
+class TestUtterancesToDialogue:
+    def test_takes_dialogue_kind_in_order_maps_text_to_line(self):
+        utterances = [
+            {"kind": "voiceover", "speaker": None, "text": "旁白一"},
+            {"kind": "dialogue", "speaker": "姜月茴", "text": "你来了。"},
+            {"kind": "voiceover", "speaker": None, "text": "旁白二"},
+            {"kind": "dialogue", "speaker": "王", "text": "嗯。"},
+        ]
+        assert utterances_to_dialogue(utterances) == [
+            {"speaker": "姜月茴", "line": "你来了。"},
+            {"speaker": "王", "line": "嗯。"},
+        ]
+
+    def test_robust_to_dirty_data(self):
+        assert utterances_to_dialogue(None) == []
+        assert utterances_to_dialogue("nope") == []
+        assert utterances_to_dialogue([1, "x", {"kind": "dialogue", "speaker": " ", "text": " "}]) == []
+
+    def test_drops_dialogue_missing_speaker_or_text(self):
+        utterances = [
+            {"kind": "dialogue", "speaker": "", "text": "无主台词"},
+            {"kind": "dialogue", "speaker": "王", "text": ""},
+            {"kind": "dialogue", "speaker": "姜月茴", "text": "你来了。"},
+        ]
+        assert utterances_to_dialogue(utterances) == [{"speaker": "姜月茴", "line": "你来了。"}]
+
+
+class TestSplitAvoidLines:
+    """正文里的排除项行按前缀识别，正文与排除项文本各自成形。"""
+
+    def test_every_avoid_line_is_lifted_in_order(self):
+        body, avoid = split_avoid_lines("一只猫\n\nAvoid: 水印\n\n镜头推近\n\nAvoid: 模糊、畸变")
+
+        assert body == "一只猫\n\n镜头推近"
+        assert avoid == "水印，模糊、畸变"
+
+    def test_an_indented_avoid_line_stays_in_the_body(self):
+        """前缀顶行起才算声明行；缩进的 Avoid 是正文自己的措辞。"""
+        body, avoid = split_avoid_lines("一只猫\n  Avoid: 水印")
+
+        assert body == "一只猫\n  Avoid: 水印"
+        assert avoid == ""
+
+
+class TestRenderStoryboardVideoPrompt:
+    """文本形态的最终渲染出口：正文即提示词主体，drama 的发声声明由渲染层按 utterances 追加。"""
+
+    ITEM: ClassVar[dict[str, object]] = {"utterances": [{"kind": "dialogue", "speaker": "王", "text": "你来了。"}]}
+    CHARACTERS: ClassVar[dict[str, object]] = {"王": {"voice_style": "低沉沙哑"}}
+
+    def _render(self, prompt: object, *, content_mode: str = "drama") -> str:
+        return render_storyboard_video_prompt(
+            prompt, self.ITEM, content_mode=content_mode, voice_characters=self.CHARACTERS
+        )
+
+    def test_dialogue_and_voice_style_are_rendered_only_for_the_request(self):
+        rendered = self._render("镜头推近")
+        assert self._render(rendered) == rendered
+        assert rendered.endswith("Avoid: BGM、文字字幕、水印、Logo")
+        assert rendered.count("Line: 你来了。") == 1
+        assert rendered.count("Voice_Style: 低沉沙哑") == 1
+        assert "Voice_Profiles" not in render_storyboard_video_prompt(
+            "镜头推近", self.ITEM, content_mode="drama", voice_characters=None
+        )

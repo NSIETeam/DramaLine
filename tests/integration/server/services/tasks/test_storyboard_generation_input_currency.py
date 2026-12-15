@@ -1,0 +1,92 @@
+"""分镜图任务执行：引用衍生、商品与上一分镜图的分镜图生成后判 current；生成输入不成立时在付费前失败。"""
+
+import json
+
+import pytest
+
+from lib.artifacts.artifact_manifest import ArtifactKey
+from lib.generation.task_failure import parse_failure, render_failure
+from lib.generation.task_failure_encoding import encode_task_failure_message
+from lib.i18n import _, render_generation_input_error
+from lib.infra.api_errors import BadRequestError
+from server.services.tasks import generation_tasks
+from tests.factories import make_display_names
+from tests.fakes import use_generation_context, use_project_manager
+from tests.integration.server.services.tasks.generation_tasks_support import (
+    FakeGenerator,
+    fake_resolve_ctx,
+    mutate_project_json,
+    mutate_script_json,
+    register_stale_visual_claim,
+    seed_ad_task_project,
+    seed_current_storyboard,
+)
+
+pytestmark = pytest.mark.usefixtures("bound_db_factory")
+
+ITEM_ID = "E1S02"
+DERIVATIVE_SHEET = "characters/derivatives/Alice/劲装.png"
+
+
+def _project_with_derivative_product_and_previous(tmp_path):
+    pm, project_path = seed_ad_task_project(tmp_path, with_sheet=True)
+    (project_path / "products" / "保温杯.png").write_bytes(b"product-sheet")
+    (project_path / DERIVATIVE_SHEET).parent.mkdir(parents=True, exist_ok=True)
+    (project_path / DERIVATIVE_SHEET).write_bytes(b"derivative-sheet")
+    mutate_project_json(
+        project_path,
+        lambda p: p["characters"]["Alice"].__setitem__(
+            "derivatives", {"劲装": {"description": "换上劲装", "character_sheet": DERIVATIVE_SHEET}}
+        ),
+    )
+
+    def _update_shots(script: dict) -> None:
+        script["shots"][1]["characters_in_shot"] = ["Alice/劲装"]
+        script["shots"][0]["generated_assets"] = {}
+
+    mutate_script_json(project_path, _update_shots)
+    seed_current_storyboard(project_path, "E1S01")
+    register_stale_visual_claim(project_path, ArtifactKey.asset_sheet("character", "Alice/劲装"), DERIVATIVE_SHEET)
+    return pm, project_path
+
+
+def _patch(monkeypatch, pm, generator):
+    use_project_manager(monkeypatch, pm)
+    use_generation_context(monkeypatch, fake_resolve_ctx(generator))
+
+
+async def test_every_gap_is_reported_before_the_provider_is_resolved(tmp_path, monkeypatch):
+    pm, project_path = _project_with_derivative_product_and_previous(tmp_path)
+    mutate_script_json(project_path, lambda s: s["shots"][1].__setitem__("characters_in_shot", ["Alice/劲装", "Bob"]))
+    (project_path / "products" / "refs" / "保温杯_1.jpg").unlink()
+    (project_path / DERIVATIVE_SHEET).unlink()
+    lane_requests: list[dict] = []
+    generator = FakeGenerator(project_path)
+    _patch(monkeypatch, pm, generator)
+    use_generation_context(monkeypatch, fake_resolve_ctx(generator, seen_lane_requests=lane_requests))
+
+    with pytest.raises(BadRequestError) as refused:
+        await generation_tasks.execute_storyboard_task(
+            "demo", ITEM_ID, {"script_file": "episode_1.json", "prompt": "queued prompt"}
+        )
+
+    assert refused.value.key == "asset_original_missing"
+    assert refused.value.params["missing_text"] == "product: 保温杯, character: Alice/劲装, Bob"
+    assert refused.value.params["gaps"] == [
+        {"code": "asset_original_missing", "asset_type": "product", "name": "保温杯"},
+        {"code": "reference_asset_missing", "asset_type": "character", "name": "Alice/劲装"},
+        {"code": "reference_asset_unregistered", "asset_type": "character", "name": "Bob"},
+    ]
+    stored = encode_task_failure_message(refused.value)
+    assert parse_failure(stored) == ("asset_original_missing", json.loads(json.dumps(refused.value.params)))
+
+    def translate(key, **params):
+        return _(key, locale="zh", **params)
+
+    detail = render_generation_input_error(refused.value.key, refused.value.params, translate, make_display_names())
+    assert detail == render_failure(stored, translate, make_display_names())
+    assert "原图读不到：商品「保温杯」" in detail
+    assert "角色「Alice/劲装」缺少可用资产图" in detail
+    assert "未登记的资产名：Bob" in detail
+    assert lane_requests == []
+    assert generator.image_calls == []

@@ -1,0 +1,133 @@
+import { useEffect } from "react";
+import { Route, Switch, Redirect } from "wouter";
+import { parseAppLink } from "@/utils/app-link";
+import { LoginPage } from "@/components/pages/LoginPage";
+import { NotFoundPage } from "@/components/pages/NotFoundPage";
+import { StudioToastOverlay } from "@/components/studio/shared/StudioToastOverlay";
+import { LazyBoundary } from "@/components/shared/LazyBoundary";
+import { LoadingState } from "@/components/shared/LoadingState";
+import { LeaveGuardProvider } from "@/components/shared/edit-unit/LeaveGuard";
+import { useTrackReturnTo } from "@/components/shared/page-shell/return-to";
+import { useAuthStore } from "@/stores/auth-store";
+import { useConfigStatusStore } from "@/stores/config-status-store";
+import { useStudioGlassScope } from "@/studio-glass";
+import { lazyNamed } from "@/utils/lazy-component";
+import {
+  ROUTE_APP,
+  ROUTE_APP_ASSETS,
+  ROUTE_APP_PROJECTS,
+  ROUTE_APP_SETTINGS,
+  ROUTE_APP_STUDIO,
+} from "@/app-routes";
+
+const SystemConfigPage = lazyNamed(() => import("@/components/pages/SystemConfigPage"), "SystemConfigPage");
+const StudioLobby = lazyNamed(() => import("@/components/studio/StudioLobby"), "StudioLobby");
+const StudioWorkbench = lazyNamed(() => import("@/components/studio/StudioWorkbench"), "StudioWorkbench");
+const AssetLibraryPage = lazyNamed(() => import("@/components/pages/AssetLibraryPage"), "AssetLibraryPage");
+const OnboardingTour = lazyNamed(() => import("@/onboarding/OnboardingTour"), "OnboardingTour");
+
+function ReturnToTracker() {
+  useTrackReturnTo();
+  return null;
+}
+
+function ConfigStatusLoader() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      await useConfigStatusStore.getState().fetch();
+      if (cancelled) return;
+      if (!useConfigStatusStore.getState().initialized && attempts < 5) {
+        attempts += 1;
+        timer = setTimeout(() => void tick(), 800 * attempts);
+      }
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [isAuthenticated]);
+
+  return null;
+}
+
+function AuthGuard({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuthStore();
+
+  if (isLoading) {
+    return <LoadingState variant="screen" />;
+  }
+
+  if (!isAuthenticated) {
+    const from = window.location.pathname + window.location.search + window.location.hash;
+    return <Redirect to={`/login?from=${encodeURIComponent(from)}`} replace />;
+  }
+
+  return <>{children}</>;
+}
+
+function LegacyProjectRedirect() {
+  const { href, origin } = window.location;
+  return <Redirect to={parseAppLink(href, origin) ?? ROUTE_APP_STUDIO} replace />;
+}
+
+export function AppRoutes() {
+  useStudioGlassScope();
+  return (
+    <LeaveGuardProvider>
+      <ConfigStatusLoader />
+      <ReturnToTracker />
+      <LazyBoundary variant="none">
+        <OnboardingTour />
+      </LazyBoundary>
+      <LazyBoundary variant="screen">
+        <Switch>
+          <Route path="/login" component={LoginPage} />
+
+          <Route path="/">
+            <Redirect to={ROUTE_APP_STUDIO} replace />
+          </Route>
+          <Route path={ROUTE_APP}>
+            <Redirect to={ROUTE_APP_STUDIO} replace />
+          </Route>
+          <Route path={`${ROUTE_APP_PROJECTS}/*?`} component={LegacyProjectRedirect} />
+
+          <Route path={ROUTE_APP_SETTINGS}>
+            <AuthGuard>
+              <SystemConfigPage />
+            </AuthGuard>
+          </Route>
+
+          <Route path={ROUTE_APP_ASSETS}>
+            <AuthGuard>
+              <AssetLibraryPage />
+            </AuthGuard>
+          </Route>
+
+          <Route path={ROUTE_APP_STUDIO}>
+            <AuthGuard>
+              <StudioLobby />
+            </AuthGuard>
+          </Route>
+
+          <Route path={`${ROUTE_APP_STUDIO}/:projectName/*?`}>
+            <AuthGuard>
+              <StudioWorkbench />
+            </AuthGuard>
+          </Route>
+
+          <Route>
+            <NotFoundPage />
+          </Route>
+        </Switch>
+      </LazyBoundary>
+      <StudioToastOverlay />
+    </LeaveGuardProvider>
+  );
+}

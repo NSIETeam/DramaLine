@@ -1,0 +1,101 @@
+---
+id: agent-engines
+title: 智能体引擎、MCP 与记忆
+sidebar_position: 9
+---
+
+# 智能体引擎、MCP 与记忆 {#agent-engines}
+
+ArcReel 1.0.0 将内嵌 ArcReel Agent 的运行时与创作能力层解耦，支持在多个智能体引擎之间自由选型，并为全部引擎提供一致的回环 MCP 工具集、统一第三方 MCP 服务注册表、跨引擎共享技能与双作用域 LLM Wiki 记忆。
+
+## 1. 多智能体引擎与四协议路由 {#engines-and-routing}
+
+ArcReel 内置四类驱动，覆盖五类主流智能体生态：
+
+| 智能体引擎 | 驱动类型 | 支持来源 | 原生分叉 |
+| --- | --- | --- | --- |
+| Claude Code | `claude_code` | 官方订阅 OAuth 直连、统一供应商（Anthropic Messages 协议文本模型） | 支持 |
+| Codex | `codex` | 官方订阅 OAuth 直连、统一供应商（OpenAI Responses 协议文本模型） | 摘要分支 |
+| Pi | `pi` | 统一供应商（默认承载 OpenAI Chat Completions / Gemini；亦可覆写承载 Anthropic Messages / OpenAI Responses 文本模型） | 摘要分支 |
+| Antigravity | 共享 `acp` | 官方订阅 OAuth 直连（复用共享 ACP 驱动） | 摘要分支 |
+| 自定义本地 ACP | 共享 `acp` | 本地字面量命令或受支持的 ACP 注册条目 | 摘要分支 |
+
+ArcReel Agent 支持两类来源：
+
+- **统一供应商的 API 模型**：在「设置 → 供应商」配置内置或自定义供应商并启用受支持的文本模型后，即可直接在对话栏选用。ArcReel 按模型支持的线协议自动路由承载引擎，默认隐藏底层引擎，仅在支持多引擎的模型次级入口按需提供引擎覆写：
+  - **Anthropic Messages** → 默认 Claude Code（可覆写为 Pi）
+  - **OpenAI Responses** → 默认 Codex（可覆写为 Pi）
+  - **OpenAI Chat Completions / Gemini** → Pi
+- **智能体直连**：在「设置 → Agent」添加官方订阅 OAuth 登录或自定义本地 ACP 命令；对话栏会主动显示直连对应的引擎类型。
+
+> 统一供应商 API 密钥仅通过受控会话子进程环境或会话级临时配置注入，不会写入全局进程环境，也不会修改宿主机既有的 CLI 配置文件。
+
+同一项目下可并发运行绑定不同供应商凭证或智能体直连的多个会话。会话内空闲时可在对话栏切换同引擎下的供应商模型、直连、推理强度与四级权限模式（`approval-required` < `auto-accept-edits` < `auto` < `full-access`，默认 `auto`）；若需改用另一底层引擎，请新建会话。模型选择器中的收藏对所有会话生效。所选权限模式不受当前引擎支持时，会话改用引擎支持的更安全档位，对话栏显示实际档位与原因；引擎无法强制执行 `approval-required` 时，会话拒绝启动，不会降级。
+
+Agent 申请生成宫格联合图时，审批卡会列出本次可生成的镜头和跳过原因。如果选中的镜头缺少分镜图提示词，`generate_grid` 整批都不会提交，审批卡显示「将生成 0 项」。请补全提示词后重试。使用 `submit_generation` 时，其他符合条件的组仍可提交，费用只按这些组估算。
+
+### 排队、插话与改写消息 {#queued-messages}
+
+Agent 工作时，你可以继续发消息。服务器保存待发消息，重启后仍可查看、编辑、删除和调序。当前轮结束且没有待回答的提问或待处理的审批时，服务器才会投递队首。投递开始后就不能再修改这条消息。
+
+- 要补充当前轮的要求，在待发消息上点「插话」。引擎不支持插话时，点「下一条执行」可把消息移到队首。
+- 如果服务中断，恢复后先查看队列。会话空闲时可以点「立即发送」。服务器会核对事件和任务回执，仍无法确认的消息显示「结果未知」，不会自动重发。请先检查对话和任务记录，以免重复生成。
+- 要改写已发送的消息，先处理剩余待发消息，再选「停止并从此处继续」。ArcReel 优先在这条消息之前创建原生分支。引擎不支持或无法精确定位时，新会话只接收此前对话的文字摘要和改写内容。原会话保留为只读，已经提交的生成任务仍可查看，不会因此取消或重新提交。
+
+### CLI 探测与托管安装 {#cli-lifecycle}
+
+在「设置 → Agent → 新建 Agent」选择引擎。也可以直接在左栏的「订阅与本地」或「供应商模型」中选择已有接入。
+
+1. 查看「引擎状态」。如果尚未安装 Claude Code、Codex、Pi 或 Antigravity，点击「安装托管版本」。页面会显示下载和校验进度。自定义本地 ACP 使用你提供的命令。
+2. 新建时，选择引擎支持的接入方式。订阅账号按提示登录，本地 ACP 填写命令和参数。选择「供应商模型」后，只需选择已有接入方案和兼容的模型。没有可选模型时，先到「供应商」配置凭证并启用文本模型。密钥只在供应商处维护。
+3. 点击「设为新会话默认」。在「新会话默认设置」调整推理强度和默认权限。已开始的会话和制作模型不受影响。要调整并发会话数和资源释放时间，展开「高级」。
+
+托管安装从官方发布源下载，校验 SHA-256 后装入数据目录的 `runtime/managed-cli`。Pi 使用[官方发行包](https://github.com/earendil-works/pi/releases)。点击「检查并更新」才会更新托管版本。校验失败时保留原版本，正在使用旧版的会话可以继续运行。
+
+Docker 运行镜像内置 Node.js，桌面端由桌面应用提供。源码部署会在服务进程和登录 Shell 的 `PATH` 中查找系统 Node.js。Pi 官方独立发行包可直接运行。若自行用 npm 安装，可使用 `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`。
+
+使用供应商密钥时，ArcReel 根据 Pi 版本选择密钥引用格式。如果指定了包装脚本，请让它透传 `--version` 并输出 Pi 的版本号。无法识别版本时，请改用 Pi 可执行文件或托管版本。
+
+ArcReel 依次查找显式配置的路径、托管目录和登录 Shell 的 `PATH`。要改用托管版本，请先清除显式路径。显式路径经 `realpath` 校验，不能指向项目目录或托管目录以外的 ArcReel 数据目录。
+
+## 2. OAuth 登录与团队合规指引 {#oauth-and-compliance}
+
+ArcReel 的订阅登录严格委托各引擎官方未修改 CLI 流程，不逆向也不代持上游私有 OAuth Client Secret。
+
+### 2.1 本机浏览器登录 {#oauth-local}
+
+在有桌面浏览器的本机环境中，进入「设置 → Agent」添加订阅登录连接，点击登录即可唤起官方浏览器授权流程；若宿主机已在终端完成登录，ArcReel 可直接探测并复用已有登录态。
+
+### 2.2 远端自托管与 Docker 无浏览器登录 {#oauth-remote}
+
+在无桌面环境的 Linux 服务器或 Docker 容器中，点击登录后 ArcReel 会直接在网页端提供设备码或「打开授权页 → 粘贴回调 URL」流程，无需 SSH 到宿主机执行命令。
+
+为确保容器重建后登录态不丢失，请在 Compose 配置中挂载各引擎对应的状态卷（`claude_data`、`codex_data`、`gemini_data`、`pi_data`）；若某条接入配置了默认卷之外的自定义 `state_dir`，也须将该路径一并挂载持久化，详见[持久化目录](../ops/deployment.md#sqlite-volumes)与[备份与恢复](../ops/deployment.md#backup-and-restore)。冷恢复会话时，若底层引擎上报了明确的账号身份（如邮箱或账号标识），ArcReel 会核对宿主与账号身份并在不一致时阻断发送、提示重选，防止静默串号；注意 Antigravity 未返回邮箱时会退回以状态目录推导身份，因此同一状态目录内的账号切换无法被自动识别。
+
+### 2.3 团队共享实例合规引导 {#team-compliance}
+
+> **团队共享自托管实例建议使用允许团队使用的商业/按量统一供应商 API 密钥**，不要在多人共享的实例中共用单一个人订阅 OAuth 账号或限个人单席位的 API 订阅套餐（例如火山方舟 Agent Plan 等个人套餐条款同样限制密钥仅限本人单席位使用）。具体席位与共享权限以各模型厂商的服务条款为准；按量统一供应商密钥也便于在「设置 → 用量与费用」中查看按量调用的估算费用。
+
+## 3. 统一 MCP 服务登记 {#mcp-registry}
+
+内嵌会话启动时自动挂载内置 `arcreel` 回环 Streamable HTTP MCP 服务（仅监听 `127.0.0.1`，使用可吊销 `Authorization: Bearer` 请求头鉴权），与外部 `/mcp` 共享同一套单源 Agent 工具集及统一的异步批次句柄契约。
+
+两个宿主对同一工具显示相同的风险信息。MCP 注解标明只读和删除覆盖，工具描述还会区分编辑和付费生成。批次按其中最高风险的操作归类。外部宿主自行决定是否放行。
+
+升级后请检查已保存的授权规则。查询视频报价用 `preview_video_generation`，提交付费批次用 `submit_video_generation`。按脚本新建、复制、改名、恢复修订和删除时间线分别用 `create_timeline`、`copy_timeline`、`rename_timeline`、`restore_timeline_revision` 和 `delete_timeline`。针对旧名称 `generate_videos` 和 `manage_timeline` 的授权不会匹配这些新工具。
+
+在「设置 → Agent → 第三方 MCP」先选择服务生效范围。选择「整个实例」会影响所有项目。只想修改某个项目时，先核对项目名，再添加服务或覆盖继承的开关。会话级覆盖仍只作用于对应会话。
+
+- **三级覆盖**：支持「实例级 → 项目级 → 会话级」覆盖，支持 `stdio` 与 `http` 传输类型。
+- **密钥安全存储**：敏感环境变量、请求头与客户端密钥统一存入服务端加密密钥库（`SecretStore`）或通过 `${ENV_VAR}` 展开，配置文件不存明文。
+- **本机 CLI 只读发现与导入**：支持只读扫描本机 Claude Code、Codex、Antigravity 已有 MCP 配置并一键导入，绝不回写外部 CLI 配置文件；导入时会按常见敏感键名/请求头名与凭据前缀规则自动剥离硬编码密钥，但未命中内置规则的自定义密钥头（如非标准鉴权头）仍可能保留在普通字段中，导入后请核对环境变量与请求头，将敏感值移入加密密钥字段。
+- **隔离边界**：进程环境变量过滤确保第三方 MCP 子进程不会通过环境变量收到 `ARCREEL_API_TOKEN` 或媒体供应商密钥；但已启用的第三方 MCP 自身凭据对所属会话的 CLI/MCP 运行环境可见，且 `stdio` 子进程与 ArcReel 服务以同一操作系统用户运行，可读取该用户有权限访问的文件（含磁盘凭据文件），详细边界见[容器权限与运行边界](../ops/deployment.md#container-permissions-and-sandbox)与[威胁模型](https://github.com/ArcReel/ArcReel/blob/main/docs/security/threat-model.md)。视觉评审子会话（`delegate_task(role="review")`）不挂载任何第三方 MCP 服务，且其内置 `arcreel` 令牌在服务端物理限定为只读工具子集；注意该只读令牌仅约束 `arcreel` MCP 工具调用面，不会限制自定义本地 ACP 可执行文件自身的宿主 Shell 或文件系统能力，请勿将其视为通用只读沙箱。
+
+## 4. 双作用域 LLM Wiki 记忆 {#llm-wiki-memory}
+
+ArcReel 内置项目记忆（`<项目目录>/.arcreel/memory/`）与用户记忆（`<数据根>/users/<user_id>/memory/`）两套作用域，采用纯 Markdown 真相源的 LLM Wiki 模型，对全部智能体引擎与外部 `/mcp` 开放，无需额外配置 LLM 或 Embedding API 密钥，也无需部署外部向量数据库进程：
+
+- **目录结构**：每套作用域包含目录索引 `index.md`（兼容既有 `MEMORY.md` 的 L0 一句话摘要目录）、追加式更新与健康检查日志 `log.md`，以及带轻量 frontmatter 与 `[[wiki-links]]` 互链的主题页面。
+- **10 个双作用域 MCP 工具**：内置 `list/search/read/write/delete` 两组共 10 个工具，分别覆盖项目记忆与用户记忆；由当前已认证智能体按共享 `AGENTS.md` 中的 Ingest / Query / Lint 规程自主维护。
+- **跨数据库即时检索**：检索索引落在可移植表 `agent_memory_search_docs`，在 SQLite 与 PostgreSQL 上表现一致。在 Web 界面记忆面板编辑、通过工具写入、手动修改磁盘文件或从回收站恢复后自动增量刷新，随时可从 Markdown 完整重建。
+- **项目回收站语义**：删除项目记忆条目会移入项目回收站并可在 30 天内恢复；项目记忆不随项目 ZIP 归档导出。

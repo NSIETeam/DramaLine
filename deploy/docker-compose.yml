@@ -1,0 +1,24 @@
+services:
+  arcreel:
+    stop_grace_period: 60s
+    image: arcreel/arcreel:latest
+    # build: ../  # 本地构建时取消注释，注释掉 image 行
+    ports:
+      - "1241:1241"
+    # 端口发布到宿主机所有网卡：远程部署不得在 .env 中设置 AUTH_ENABLED=false。
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./.env:/app/.env
+      - ./projects:/app/projects
+      - ./claude_data:/root/.claude
+      - ./codex_data:/root/.codex
+      - ./gemini_data:/root/.gemini
+      - ./pi_data:/root/.pi
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:1241/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

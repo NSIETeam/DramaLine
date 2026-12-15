@@ -1,0 +1,8 @@
+/build/
+/.docusaurus/
+/node_modules/
+
+/docs/dev/contributing.md
+
+.pnpm-store/
+*.tsbuildinfo

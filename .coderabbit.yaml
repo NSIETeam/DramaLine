@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# 仓库 YAML 默认整体替换网页端配置；inheritance 让这里没写的配置项继续沿用网页端设置。
+# 显式关闭 code_guidelines，防止 CodeRabbit 自动把仓库内 .agents/skills/*/SKILL.md 全部当全仓审查规则。
+inheritance: true
+knowledge_base:
+  code_guidelines:
+    enabled: false

@@ -1,0 +1,30 @@
+name: Catalog Release Build
+
+# release 由 release-please 以 App token 创建，因此会触发本工作流（GITHUB_TOKEN 创建的 release 不会）。
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  trigger:
+    if: github.repository == 'ArcReel/ArcReel' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create App token for catalog build
+        id: catalog-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          owner: ArcReel
+          repositories: arcreel-catalog
+          permission-actions: write
+
+      - name: Trigger catalog build
+        env:
+          GH_TOKEN: ${{ steps.catalog-token.outputs.token }}
+        run: gh workflow run build.yml -R ArcReel/arcreel-catalog --ref main

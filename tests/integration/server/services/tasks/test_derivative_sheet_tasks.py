@@ -1,0 +1,132 @@
+"""角色衍生资产图的生成任务：出站请求形态、准入拒绝、产物坐标与过期判定。
+
+判据落在真实发出去的那次请求上（capture_http() 在 transport 层拦截），断言它是**以本体资产图为
+输入**的图像编辑请求，且守卫与反向约束经过资产图模版渲染。
+"""
+
+import httpx2
+import pytest
+
+from lib.backends.image_backends.dashscope import DashScopeImageBackend
+from lib.generation.generation_queue import DispatchProviderChanged
+from lib.project.asset_derivatives import derivative_sheet_relative_path
+from server.services.tasks.derivative_sheet_tasks import execute_character_derivative_task
+from server.services.tasks.image_edit_tasks import execute_image_edit_task
+from tests.fakes import use_project_manager
+from tests.http_capture import capture_http, only_request, request_json
+from tests.integration.server.derivative_sheet_support import (
+    GENERATION_URL,
+    OWNER_LEFT_RGB,
+    OWNER_RIGHT_RGB,
+    OWNER_SHEET_SIZE,
+    RESULT_IMAGE_RGB,
+    RESULT_URL,
+    build_generator,
+    close_to,
+    decode_data_url_image,
+    seed_derivative_project,
+    solid_png_bytes,
+    wire_derivative_generation,
+)
+
+pytestmark = pytest.mark.usefixtures("bound_db_factory")
+
+_SHEET_PATH = derivative_sheet_relative_path("阿岚", "战斗装")
+
+
+def _wire(monkeypatch, pm, generator) -> None:
+    """把任务的项目管理器与生成上下文接到本用例自己的真实项目/生成器上。"""
+    wire_derivative_generation(monkeypatch, pm, generator)
+
+
+def _backend() -> DashScopeImageBackend:
+    return DashScopeImageBackend(api_key="sk", model="qwen-image-2.0")
+
+
+def _routes(router, *, result_bytes: bytes):
+    submit = router.post(GENERATION_URL).mock(
+        return_value=httpx2.Response(
+            200, json={"output": {"choices": [{"message": {"content": [{"image": RESULT_URL}]}}]}}
+        )
+    )
+    router.get(RESULT_URL).mock(return_value=httpx2.Response(200, content=result_bytes))
+    return submit
+
+
+def _sent_images(submit) -> list[str]:
+    content = request_json(only_request(submit))["input"]["messages"][0]["content"]
+    return [item["image"] for item in content if "image" in item]
+
+
+class TestDerivativeSheetGeneration:
+    async def test_outbound_request_edits_the_ontology_sheet(self, tmp_path, monkeypatch):
+        pm, project_path = seed_derivative_project(tmp_path)
+        generator = build_generator(project_path, _backend())
+        _wire(monkeypatch, pm, generator)
+
+        with capture_http() as router:
+            submit = _routes(router, result_bytes=solid_png_bytes(RESULT_IMAGE_RGB))
+            await execute_character_derivative_task("demo", "阿岚/战斗装", {}, task_id="task-1")
+
+        content = request_json(only_request(submit))["input"]["messages"][0]["content"]
+        prompt = next(item["text"] for item in content if "text" in item)
+        assert "保持原图的三视图版式" in prompt
+        assert prompt.endswith("Avoid: 水印、多余文字、Logo")
+        assert "Style:" not in prompt
+        images = _sent_images(submit)
+        assert len(images) == 1
+        sent = decode_data_url_image(images[0])
+        assert sent.size == OWNER_SHEET_SIZE
+        assert close_to(sent.convert("RGB").getpixel((8, 8)), OWNER_LEFT_RGB)
+        assert close_to(sent.convert("RGB").getpixel((88, 40)), OWNER_RIGHT_RGB)
+
+    async def test_provider_changed_since_claim_is_raised_before_any_paid_call(self, tmp_path, monkeypatch):
+        """执行入口解析出的 i2i 供应商与认领槽不一致：不发请求，交给 worker 改记录并回队。"""
+        pm, project_path = seed_derivative_project(tmp_path)
+        generator = build_generator(project_path, _backend())
+        _wire(monkeypatch, pm, generator)
+
+        with capture_http() as router:
+            submit = _routes(router, result_bytes=solid_png_bytes(RESULT_IMAGE_RGB))
+            with pytest.raises(DispatchProviderChanged) as caught:
+                await execute_character_derivative_task(
+                    "demo", "阿岚/战斗装", {}, task_id="task-1", claimed_provider_id="dashscope"
+                )
+
+        assert (caught.value.claimed_provider_id, caught.value.actual_provider_id) == ("dashscope", "openai")
+        assert not submit.called
+
+
+class TestDerivativeImageEdit:
+    """衍生图的指令式编辑：输入是衍生自己的当前图，产出仍落在衍生的坐标上。"""
+
+    async def test_edit_consumes_the_derivative_current_image_and_bumps_its_version(self, tmp_path, monkeypatch):
+        pm, project_path = seed_derivative_project(tmp_path)
+        generator = build_generator(project_path, _backend())
+        _wire(monkeypatch, pm, generator)
+        use_project_manager(monkeypatch, pm)
+
+        generated = solid_png_bytes(RESULT_IMAGE_RGB)
+        with capture_http() as router:
+            _routes(router, result_bytes=generated)
+            await execute_character_derivative_task("demo", "阿岚/战斗装", {}, task_id="task-1")
+
+        edited = solid_png_bytes((240, 120, 20))
+        with capture_http() as router:
+            submit = _routes(router, result_bytes=edited)
+            result = await execute_image_edit_task(
+                "demo",
+                "阿岚/战斗装",
+                {"resource_type": "character_derivative", "prompt": "把披风改成红色"},
+                task_id="task-2",
+            )
+
+        images = _sent_images(submit)
+        assert len(images) == 1
+        sent = decode_data_url_image(images[0]).convert("RGB")
+        assert close_to(sent.getpixel((4, 4)), RESULT_IMAGE_RGB)
+        assert close_to(sent.getpixel((28, 28)), RESULT_IMAGE_RGB)
+
+        assert result["file_path"] == _SHEET_PATH
+        assert result["version"] == 2
+        assert (project_path / _SHEET_PATH).read_bytes() == edited

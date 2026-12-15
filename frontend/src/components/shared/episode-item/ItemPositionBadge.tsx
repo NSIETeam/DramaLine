@@ -1,0 +1,31 @@
+import { useTranslation } from "react-i18next";
+import { cn } from "cn";
+
+import type { EpisodeItemKind } from "@/utils/episode-item";
+
+interface ItemPositionBadgeProps {
+  position: number | null;
+  kind: EpisodeItemKind;
+  overlay?: boolean;
+  className?: string;
+}
+
+export function ItemPositionBadge({ position, kind, overlay = false, className }: ItemPositionBadgeProps) {
+  const { t } = useTranslation("common");
+  const deleted = position === null;
+  const label = deleted ? t("deleted") : t(`item_position_${kind}`, { position });
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      className={cn(
+        "num inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-sm px-1 text-xs leading-none font-semibold",
+        overlay ? "absolute top-0.5 left-0.5 bg-background/85 text-foreground" : "bg-muted text-subtle-foreground",
+        deleted && "font-normal text-muted-foreground",
+        className,
+      )}
+    >
+      <span aria-hidden>{deleted ? t("deleted") : position}</span>
+    </span>
+  );
+}

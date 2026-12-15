@@ -1,0 +1,123 @@
+"""Tests for ``lib.agent.profile_manifest`` module utilities.
+
+仅覆盖 manifest 模块本身的 utility（sha256、load/save、enumerate、deterministic
+序列化、schema_version 兼容性）。决策表 15 行的端到端测试在
+``tests/test_project_manager_symlink.py`` 里覆盖。
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from lib.agent.profile_manifest import (
+    LOCK_FILENAME,
+    MANIFEST_FILENAME,
+    _normalize_profile_rel_path,
+)
+
+
+@pytest.mark.parametrize(
+    "evil",
+    [
+        "../escape",
+        ".agents/../../etc/passwd",
+        "/etc/passwd",
+        MANIFEST_FILENAME,
+        LOCK_FILENAME,
+        "",
+    ],
+)
+def test_normalize_rel_path_rejects_traversal_and_self(evil: str) -> None:
+    """绝对路径 / `..` / manifest 自身 / 空串都必须拒。"""
+    with pytest.raises(ValueError, match="profile sync"):
+        _normalize_profile_rel_path(evil)
+
+
+@pytest.mark.parametrize("bad", [None, 42, [], {}])
+def test_normalize_rel_path_rejects_non_string(bad) -> None:
+    """非 str 输入直接拒，避免下游撞 TypeError。"""
+    with pytest.raises(ValueError, match="profile sync"):
+        _normalize_profile_rel_path(bad)
+
+
+def _make_profile(tmp_path: Path) -> Path:
+    """构造典型 profile：通用文件 + narration/drama/ad 变体配对。"""
+    profile = tmp_path / "profile"
+    (profile / ".agents" / "skills" / "video-workflow").mkdir(parents=True)
+    (profile / ".agents" / "agents").mkdir(parents=True)
+    (profile / ".agents" / "agents" / "review-images.md").write_text("common")
+    (profile / "AGENTS.narration.md").write_text("narration top")
+    (profile / "AGENTS.drama.md").write_text("drama top")
+    (profile / "AGENTS.ad.md").write_text("ad top")
+    (profile / ".agents" / "skills" / "video-workflow" / "SKILL.narration.md").write_text("nar skill")
+    (profile / ".agents" / "skills" / "video-workflow" / "SKILL.drama.md").write_text("dra skill")
+    (profile / ".agents" / "skills" / "video-workflow" / "SKILL.ad.md").write_text("ad skill")
+    return profile
+
+
+def _fresh_project(tmp_path: Path, name: str = "proj") -> Path:
+    d = tmp_path / name
+    d.mkdir(parents=True)
+    return d
+
+
+def test_profile_status_reports_nested_directory_symlink(tmp_path: Path) -> None:
+    from lib.agent.profile_manifest import get_profile_status, sync_profile_to_project
+
+    profile = _make_profile(tmp_path)
+    project = _fresh_project(tmp_path / "proj_root")
+    sync_profile_to_project(profile, project, content_mode="narration")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    custom = project / ".agents" / "skills" / "custom"
+    custom.symlink_to(outside, target_is_directory=True)
+
+    assert get_profile_status(profile, project, content_mode="narration") == {
+        "customized": True,
+        "customized_files": [".agents/skills/custom"],
+    }
+
+
+def test_profile_status_rejects_symlinked_profile_tree(tmp_path: Path) -> None:
+    from lib.agent.profile_manifest import get_profile_status
+
+    profile = _make_profile(tmp_path)
+    project = _fresh_project(tmp_path / "proj_root")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.md").write_text("secret", encoding="utf-8")
+    (project / ".agents").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="profile tree is a symlink"):
+        get_profile_status(profile, project, content_mode="narration")
+
+
+def _setup_pm_with_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple:
+    """构造 ProjectManager + 指向 _make_profile 生成的 profile 目录。"""
+    from lib.project import agent_profile_sync
+    from lib.project import project_manager as pm_module
+
+    profile = _make_profile(tmp_path)
+    monkeypatch.setattr(agent_profile_sync, "agent_profile_dir", lambda: profile)
+    pm = pm_module.ProjectManager(data_root=str(tmp_path / "projects"))
+    return pm, profile
+
+
+from lib.project.project_migration_failure import UnsupportedProjectSchemaError
+
+
+def test_sync_and_force_resync_profile_refuse_incompatible_schema_without_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pm, _ = _setup_pm_with_profile(tmp_path, monkeypatch)
+    legacy_dir = pm.projects_dir / "legacy-v21"
+    legacy_dir.mkdir(parents=True)
+    (legacy_dir / "project.json").write_text(json.dumps({"schema_version": 21, "content_mode": "narration"}))
+
+    with pytest.raises(UnsupportedProjectSchemaError):
+        pm.sync_agent_profile(legacy_dir)
+    with pytest.raises(UnsupportedProjectSchemaError):
+        pm.force_resync_profile(legacy_dir)
+
+    assert sorted(p.name for p in legacy_dir.iterdir()) == ["project.json"]

@@ -1,0 +1,111 @@
+export const ROUTE_APP = "/app";
+export const ROUTE_APP_PROJECTS = "/app/projects";
+export const ROUTE_APP_SETTINGS = "/app/settings";
+export const ROUTE_APP_ASSETS = "/app/assets";
+export const ROUTE_APP_STUDIO = "/app/studio";
+export const MEMORY_FILE_PARAM = "file";
+
+/**
+ * 设置深链的目的地（`?section=`）。全局设置只有六页（SETTINGS_PAGES），供应商与 Agent 两页内含多个分区，
+ * 通用页内的 media-storage 保留原链接，focus=deleted-projects 定位到已删除项目；旧链接按 settingsPageOf() 落到所属页。
+ */
+export const SETTINGS_SECTIONS = [
+  "general",
+  "media-storage",
+  "appearance",
+  "providers",
+  "default-models",
+  "asset-library",
+  "endpoints",
+  "market",
+  "arcreel-agent",
+  "mcp-servers",
+  "agent-memory",
+  "external-agent",
+  "access-tokens",
+  "usage",
+  "about",
+] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+export const SETTINGS_PAGES = ["general", "appearance", "providers", "agent", "usage", "about"] as const;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
+
+const SETTINGS_SECTION_PAGE: Record<SettingsSection, SettingsPage> = {
+  general: "general",
+  "media-storage": "general",
+  appearance: "appearance",
+  providers: "providers",
+  "default-models": "providers",
+  "asset-library": "providers",
+  endpoints: "providers",
+  market: "providers",
+  "arcreel-agent": "agent",
+  "mcp-servers": "agent",
+  "agent-memory": "agent",
+  "external-agent": "agent",
+  "access-tokens": "agent",
+  usage: "usage",
+  about: "about",
+};
+
+export function settingsPageOf(section: SettingsSection): SettingsPage {
+  return SETTINGS_SECTION_PAGE[section];
+}
+
+export function parseSettingsSection(search: string): SettingsSection {
+  const value = new URLSearchParams(search).get("section");
+  return SETTINGS_SECTIONS.find((section) => section === value) ?? "general";
+}
+
+export function settingsSectionPath(section: SettingsSection, params: Record<string, string> = {}): string {
+  return `${ROUTE_APP_SETTINGS}?${new URLSearchParams({ section, ...params }).toString()}`;
+}
+
+export type MarketTab = "browse" | "shared" | "settings";
+
+export const MARKET_MEDIA_TYPES = ["image", "video"] as const;
+export type MarketMediaType = (typeof MARKET_MEDIA_TYPES)[number];
+
+export function parseMarketMedia(value: string | null | undefined): MarketMediaType | null {
+  return MARKET_MEDIA_TYPES.find((media) => media === value) ?? null;
+}
+
+export function marketSettingsPath(tab: MarketTab = "browse", options: { media?: string | null } = {}): string {
+  const params: Record<string, string> = tab === "browse" ? {} : { tab };
+  const media = parseMarketMedia(options.media);
+  if (media) params.media = media;
+  return settingsSectionPath("market", params);
+}
+
+export type ProviderTarget =
+  | { preset: string; model?: string }
+  | { custom: number; model?: string }
+  | { newCustom: { endpoint?: string; baseUrl?: string } };
+
+export function providerSettingsPath(target: ProviderTarget): string {
+  if ("preset" in target) {
+    const params: Record<string, string> = { provider: target.preset };
+    if (target.model) params.model = target.model;
+    return settingsSectionPath("providers", params);
+  }
+  if ("custom" in target) {
+    const params: Record<string, string> = { custom: String(target.custom) };
+    if (target.model) params.model = target.model;
+    return settingsSectionPath("providers", params);
+  }
+  const params: Record<string, string> = { custom: "new" };
+  if (target.newCustom.endpoint) params.endpoint = target.newCustom.endpoint;
+  if (target.newCustom.baseUrl) params.base_url = target.newCustom.baseUrl;
+  return settingsSectionPath("providers", params);
+}
+
+export function endpointSettingsPath(endpointKey?: string, options: { fromCustomProvider?: number } = {}): string {
+  const params: Record<string, string> = {};
+  if (endpointKey) params.endpoint = endpointKey;
+  if (options.fromCustomProvider !== undefined) params.from = String(options.fromCustomProvider);
+  return settingsSectionPath("endpoints", params);
+}
+
+export const PROJECT_SETTINGS_TABS = ["basics", "style", "models", "voice", "memory", "files"] as const;
+export type ProjectSettingsTab = (typeof PROJECT_SETTINGS_TABS)[number];
