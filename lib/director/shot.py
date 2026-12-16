@@ -221,14 +221,18 @@ def validate_shots(payload: Any) -> dict[str, Any]:
             value = raw.get(pose_field)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise DirectorError("invalid_pose", f"{pose_field} 必须是非空字符串", path=f"{path}.{pose_field}")
-        if raw.get("actionStart") is not None and raw.get("actionEnd") is None and raw.get("endPose") is None:
-            if not any(line_by_number[number]["intent"] == "反应" for number in source_lines):
-                raise DirectorError(
-                    "missing_action_end",
-                    "动作镜头缺少结束状态",
-                    path=f"{path}.actionEnd",
-                    affected_ids=[shot_id],
-                )
+        if (
+            raw.get("actionStart") is not None
+            and raw.get("actionEnd") is None
+            and raw.get("endPose") is None
+            and not any(line_by_number[number]["intent"] == "反应" for number in source_lines)
+        ):
+            raise DirectorError(
+                "missing_action_end",
+                "动作镜头缺少结束状态",
+                path=f"{path}.actionEnd",
+                affected_ids=[shot_id],
+            )
 
         dialogue_text = None
         if len(dialogue_lines) == 1:
