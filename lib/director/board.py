@@ -37,12 +37,12 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
 
-def reorder_board(payload: dict[str, Any]) -> dict[str, Any]:
+def reorder_board(payload: Any) -> dict[str, Any]:
     """按镜号记录移动分镜并计算 startsMs，独立于成片时间线修订。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "reorder_board 需要对象输入", path="$")
