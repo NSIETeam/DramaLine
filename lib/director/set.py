@@ -174,10 +174,11 @@ def group_sets(payload: Any) -> dict[str, Any]:
         required_raw = shot.get("requiredAnchors", [])
         if not isinstance(required_raw, list):
             raise DirectorError("invalid_shots", "requiredAnchors 必须是数组", path=f"{path}.requiredAnchors")
-        missing: list[str] = []
-        for anchor_name in required_raw:
-            if not isinstance(anchor_name, str) or anchor_name not in anchor_lookup:
-                missing.append(str(anchor_name))
+        missing = [
+            str(anchor_name)
+            for anchor_name in required_raw
+            if not isinstance(anchor_name, str) or anchor_name not in anchor_lookup
+        ]
         status = "ok" if not missing else "needs_review"
         views.append(
             {
