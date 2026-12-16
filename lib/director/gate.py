@@ -97,10 +97,7 @@ def _current_digest(digests: dict[str, Any] | None, stage: str, episode: int | N
         value = digests.get("cast")
     else:
         table = digests.get(stage)
-        if isinstance(table, dict):
-            value = table.get(str(episode), table.get(episode))
-        else:
-            value = None
+        value = table.get(str(episode), table.get(episode)) if isinstance(table, dict) else None
     return value if isinstance(value, str) else None
 
 
