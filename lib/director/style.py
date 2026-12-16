@@ -39,7 +39,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -79,7 +79,7 @@ def _candidate_available(candidate: Any) -> bool:
     return False
 
 
-def select_style(payload: dict[str, Any]) -> dict[str, Any]:
+def select_style(payload: Any) -> dict[str, Any]:
     """校验预设、材质槽与 selected，返回可锁定的风格选择。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "select_style 需要对象输入", path="$")
@@ -170,7 +170,7 @@ def select_style(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def relock_style(locked: dict[str, Any], template_patch: dict[str, Any]) -> dict[str, Any]:
+def relock_style(locked: Any, template_patch: Any) -> dict[str, Any]:
     """全局模板描述变化后回放已锁定样式，材质与指纹保持原值。"""
     if not isinstance(locked, dict) or not isinstance(locked.get("material"), str):
         raise DirectorError("invalid_locked", "locked 必须是已有锁定选择", path="locked")
