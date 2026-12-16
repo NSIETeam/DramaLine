@@ -38,7 +38,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -51,7 +51,7 @@ def _state(owner: str | None, location: str | None, last_holder: str | None, dam
     return {"owner": owner, "location": location, "lastHolder": last_holder, "damaged": damaged}
 
 
-def fold_props(payload: dict[str, Any]) -> dict[str, Any]:
+def fold_props(payload: Any) -> dict[str, Any]:
     """按集序、镜序与镜内顺序折叠道具事件；重复 eventId 幂等，非法转移停在冲突前。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "fold_props 需要对象输入", path="$")
