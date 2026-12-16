@@ -37,7 +37,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -61,7 +61,7 @@ def _split_clauses(text: str) -> list[str]:
     return [clause for clause in clauses if clause.strip()]
 
 
-def fit_duration(payload: dict[str, Any]) -> dict[str, Any]:
+def fit_duration(payload: Any) -> dict[str, Any]:
     """speechMs + pauseMs 向上匹配允许时长档；无可用档返回需拆句且视频调用为 0。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "fit_duration 需要对象输入", path="$")
@@ -109,7 +109,7 @@ def fit_duration(payload: dict[str, Any]) -> dict[str, Any]:
     return _clone_json(result)
 
 
-def fit_episode(payload: dict[str, Any]) -> dict[str, Any]:
+def fit_episode(payload: Any) -> dict[str, Any]:
     """对整集各镜求最短可行总时长；超限时保留分镜并标明差额。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "fit_episode 需要对象输入", path="$")
