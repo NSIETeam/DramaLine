@@ -37,7 +37,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -88,7 +88,7 @@ def _normalize_anchor(raw: Any, index: int) -> dict[str, Any]:
     }
 
 
-def group_sets(payload: dict[str, Any]) -> dict[str, Any]:
+def group_sets(payload: Any) -> dict[str, Any]:
     """按规范地点 ID 分组并编号时间/灯光变体，校验锚点与反打机位。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "group_sets 需要对象输入", path="$")
