@@ -14,8 +14,8 @@ def _sample(**extra: object) -> dict[str, object]:
     return data
 
 
-def _episodes(**overrides: dict[str, object]) -> list[object]:
-    base: list[object] = [
+def _episodes(**overrides: dict[str, object]) -> list[dict[str, object]]:
+    base: list[dict[str, object]] = [
         {
             "episode": 1,
             "timelineRevision": 3,

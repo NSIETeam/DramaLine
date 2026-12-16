@@ -47,7 +47,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -70,7 +70,7 @@ def _episode_number(raw, path):
         return raw, {}
     if isinstance(raw, dict):
         number = raw.get("episode", raw.get("id"))
-        if not _is_int(number) or number < 1:
+        if not isinstance(number, int) or isinstance(number, bool) or number < 1:
             raise DirectorError("missing_field", "集缺少正整数 episode", path=f"{path}.episode")
         return number, raw
     raise DirectorError("invalid_field", "集项必须是正整数或对象", path=path)
