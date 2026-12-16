@@ -38,7 +38,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -56,7 +56,7 @@ def _classify(line: str, seen_dialogue: bool) -> tuple[str, str | None, str]:
     return "反应", None, text
 
 
-def validate_shots(payload: dict[str, Any]) -> dict[str, Any]:
+def validate_shots(payload: Any) -> dict[str, Any]:
     """逐镜对齐 sourceLines，校验每句对白唯一归属与发声者，阻止错误回填。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "validate_shots 需要对象输入", path="$")
@@ -91,7 +91,7 @@ def validate_shots(payload: dict[str, Any]) -> dict[str, Any]:
     raw_shots = payload.get("shots")
     if raw_shots is None:
         shots: list[dict[str, Any]] = []
-        ownership: dict[str, dict[str, Any]] = {}
+        ownership_map: dict[str, dict[str, Any]] = {}
         for info in line_info:
             shot_id = f"s{info['line']}"
             shots.append(
@@ -106,16 +106,16 @@ def validate_shots(payload: dict[str, Any]) -> dict[str, Any]:
                 }
             )
             if info["intent"] == "发言":
-                ownership[info["text"]] = {"line": info["line"], "speaker": info["speaker"], "shotId": shot_id}
+                ownership_map[info["text"]] = {"line": info["line"], "speaker": info["speaker"], "shotId": shot_id}
         total_dialogue_lines = sum(1 for info in line_info if info["intent"] == "发言")
         result = dict(base_result)
         result.update(
             {
                 "shots": shots,
-                "dialogueOwnership": ownership,
-                "ownership": ownership,
+                "dialogueOwnership": ownership_map,
+                "ownership": ownership_map,
                 "dialogueLineCount": total_dialogue_lines,
-                "ownedDialogueCount": len(ownership),
+                "ownedDialogueCount": len(ownership_map),
             }
         )
         return _clone_json(result)
