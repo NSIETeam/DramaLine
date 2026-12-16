@@ -92,9 +92,12 @@ def _parse(payload):
         payload.get("manualCandidates", payload.get("candidateOverride")),
         ("manualCandidates" in payload or "candidateOverride" in payload),
     )
-    if "manualCandidates" in payload and "candidateOverride" in payload:
-        if payload["manualCandidates"] != payload["candidateOverride"]:
-            raise DirectorError("invalid_field", "manualCandidates 与 candidateOverride 冲突", path="candidateOverride")
+    if (
+        "manualCandidates" in payload
+        and "candidateOverride" in payload
+        and payload["manualCandidates"] != payload["candidateOverride"]
+    ):
+        raise DirectorError("invalid_field", "manualCandidates 与 candidateOverride 冲突", path="candidateOverride")
     if present and override is not None:
         if not _is_int(override) or override < 1:
             raise DirectorError("invalid_field", "manualCandidates 必须是正整数", path="manualCandidates")
