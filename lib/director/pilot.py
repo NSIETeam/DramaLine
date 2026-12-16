@@ -133,8 +133,7 @@ def _rule_select(shots, priority):
         chosen = ordered[0]
         selected.append(chosen)
         covered.update(chosen["kinds"])
-    for category, reason in missing.items():
-        missing_reasons[category] = reason
+    missing_reasons.update(missing)
     return selected, missing, missing_reasons
 
 
@@ -179,9 +178,12 @@ def select_pilot(payload: dict[str, Any]) -> dict[str, Any]:
     rule_remaining = [shot_id for shot_id in shot_ids if shot_id not in rule_pilot]
 
     manual = snapshot.get("manualPilot", snapshot.get("pilotOverride"))
-    if "manualPilot" in snapshot and "pilotOverride" in snapshot:
-        if snapshot["manualPilot"] != snapshot["pilotOverride"]:
-            raise DirectorError("invalid_field", "manualPilot 与 pilotOverride 冲突", path="pilotOverride")
+    if (
+        "manualPilot" in snapshot
+        and "pilotOverride" in snapshot
+        and snapshot["manualPilot"] != snapshot["pilotOverride"]
+    ):
+        raise DirectorError("invalid_field", "manualPilot 与 pilotOverride 冲突", path="pilotOverride")
     if manual is not None:
         if not isinstance(manual, list) or any(not isinstance(item, str) or item not in by_id for item in manual):
             raise DirectorError("invalid_field", "manualPilot 必须是已存在镜头 ID 数组", path="manualPilot")
@@ -227,9 +229,7 @@ def select_pilot(payload: dict[str, Any]) -> dict[str, Any]:
     current_summary = _parse_summary(snapshot.get("currentPilot"), "currentPilot")
     reconfirm_reasons: list[str] = []
     if confirmed_summary is not None and current_summary is not None:
-        for key in SUMMARY_KEYS:
-            if confirmed_summary.get(key) != current_summary.get(key):
-                reconfirm_reasons.append(key)
+        reconfirm_reasons = [key for key in SUMMARY_KEYS if confirmed_summary.get(key) != current_summary.get(key)]
     reconfirm_required = bool(reconfirm_reasons)
 
     missing_requirements: list[str] = []
