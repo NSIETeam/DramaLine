@@ -38,7 +38,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -57,7 +57,7 @@ _MODES = {
 _NARRATION_SPEAKERS = {"旁白", "narration", "narrator"}
 
 
-def resolve_voice(payload: dict[str, Any]) -> dict[str, Any]:
+def resolve_voice(payload: Any) -> dict[str, Any]:
     """拆出 speakerId、mode 与原句，按角色身份分配声线，旁白独立分配。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "resolve_voice 需要对象输入", path="$")
@@ -156,13 +156,16 @@ def resolve_voice(payload: dict[str, Any]) -> dict[str, Any]:
     first_line = next((line for line in parsed_lines if line["voice"] is not None), None)
     if first_line is not None:
         cache_key = f"{role}|{first_line['voice']}|{first_line['text']}"
-        cached_keys = {
-            str(entry.get("key"))
-            if isinstance(entry, dict) and entry.get("key") is not None
-            else f"{entry.get('role')}|{entry.get('voice')}|{entry.get('text')}"
-            for entry in cached
-            if isinstance(entry, (dict, str))
-        }
+        cached_keys: set[str] = set()
+        for entry in cached:
+            if isinstance(entry, dict):
+                raw_key = entry.get("key")
+                if raw_key is not None:
+                    cached_keys.add(str(raw_key))
+                else:
+                    cached_keys.add(f"{entry.get('role')}|{entry.get('voice')}|{entry.get('text')}")
+            elif isinstance(entry, str):
+                cached_keys.add(entry)
         if cache_key not in cached_keys:
             requests.append(
                 {
