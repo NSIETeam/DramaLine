@@ -423,7 +423,7 @@ def plan_delivery(payload: dict[str, Any]) -> dict[str, Any]:
         "manifest": manifests,
         "digests": digests,
         "frozen": frozen,
-        "jianyingDrafts": [number for number in ready],
+        "jianyingDrafts": list(ready),
         "publishedEpisodes": list(ready),
         "preservedEpisodes": list(ready),
         "preservedDeliveries": copy.deepcopy(previous_deliveries),
