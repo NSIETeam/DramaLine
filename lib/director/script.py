@@ -47,7 +47,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     """校验后深拷贝，保持纯函数返回新对象。"""
     _validate_json(value)
     return copy.deepcopy(value)
@@ -278,9 +278,9 @@ def diff_script(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, 
                     "episode": episode,
                     "line": line_number,
                     "field": "line",
-                    "kind": new.get("kind"),
+                    "kind": new.get("kind") if new is not None else None,
                     "expected": None,
-                    "actual": new.get("text"),
+                    "actual": new.get("text") if new is not None else None,
                 }
             )
             continue
