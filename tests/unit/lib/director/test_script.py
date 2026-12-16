@@ -23,7 +23,7 @@ def test_sample_expected_fields_and_types() -> None:
     assert all(isinstance(line, str) for line in result["dialogue"])
     assert result["needsConfirmation"] is False
     assert result["warnings"] == []
-    first_dialogue = [line for line in result["lines"] if line["kind"] == "dialogue"][0]
+    first_dialogue = next(line for line in result["lines"] if line["kind"] == "dialogue")
     assert first_dialogue["episode"] == 1
     assert first_dialogue["lineNumber"] == 2
     assert first_dialogue["speaker"] == "岚"
