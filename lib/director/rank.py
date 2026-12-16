@@ -45,7 +45,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -112,18 +112,15 @@ def _weighted(scores):
     return round(float(rounded), 2), float(raw), breakdown
 
 
-def _has_evidence(raw, path, take_id):
+def _has_evidence(raw: Any, path, take_id):
     if raw is None or raw is False:
         return False
     if raw is True:
         return True
-    if isinstance(raw, (str, list, dict)):
-        valid = True
-        if isinstance(raw, str):
-            valid = bool(raw.strip())
-        elif isinstance(raw, (list, dict)):
-            valid = bool(raw)
-        return valid
+    if isinstance(raw, str):
+        return bool(raw.strip())
+    if isinstance(raw, (list, dict)):
+        return bool(raw)
     raise DirectorError("invalid_field", "evidence 必须是布尔值、字符串、数组或对象", path=path, affected_ids=[take_id])
 
 
