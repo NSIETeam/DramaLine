@@ -39,7 +39,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -380,7 +380,7 @@ def _validate_gazes(payload: dict[str, Any]) -> list[str]:
     return issues
 
 
-def validate_layout(payload: dict[str, Any]) -> dict[str, Any]:
+def validate_layout(payload: Any) -> dict[str, Any]:
     """校验米制白模几何、唯一 ID、引用闭合与相邻镜头视线冲突。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "validate_layout 需要对象输入", path="$")
