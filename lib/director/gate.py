@@ -37,7 +37,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -104,7 +104,7 @@ def _current_digest(digests: dict[str, Any] | None, stage: str, episode: int | N
     return value if isinstance(value, str) else None
 
 
-def resolve_gate(payload: dict[str, Any]) -> dict[str, Any]:
+def resolve_gate(payload: Any) -> dict[str, Any]:
     """按 cast → boards[集] → pilot[集] → batch[集] 返回最早缺项或失效项。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "resolve_gate 需要对象输入", path="$")
