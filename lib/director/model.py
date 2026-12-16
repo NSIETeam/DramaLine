@@ -43,7 +43,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -61,7 +61,7 @@ def _snake(name):
     return "".join(out)
 
 
-def _model_field(model, keys, default=None):
+def _model_field(model, keys, default: Any = None) -> tuple[Any, bool]:
     for key in keys:
         if key in model:
             return model[key], True
@@ -104,7 +104,7 @@ def _parse_request(payload):
     refs, present = _model_field(root, ("refs", "referenceCount"))
     if not present:
         refs = 0
-    if not _is_int(refs) or refs < 0:
+    if not isinstance(refs, int) or isinstance(refs, bool) or refs < 0:
         raise DirectorError("invalid_field", "refs 必须是非负整数", path="refs")
     request["refs"] = refs
 
@@ -161,7 +161,7 @@ def _list_of(value, path, kind):
     for item in value:
         if kind == "ratio" and (not isinstance(item, str) or not item):
             raise DirectorError("invalid_capability", f"{path} 必须是非空字符串数组", path=path)
-        if kind == "duration" and (not _is_int(item) or item <= 0):
+        if kind == "duration" and (not isinstance(item, int) or isinstance(item, bool) or item <= 0):
             raise DirectorError("invalid_capability", f"{path} 必须是正整数数组", path=path)
     return list(value)
 
@@ -224,7 +224,7 @@ def _control_capability(caps, channel):
 
 def _evaluate_model(model_id, caps, request):
     pending: list[str] = []
-    failures: list[tuple[str, str]] = []
+    failures: list[tuple[str, str | None]] = []
 
     ratio = request["ratio"]
     # 画幅清单未收录时视为不限制（最小样例仅声明 maxRefs 仍可入选）；
