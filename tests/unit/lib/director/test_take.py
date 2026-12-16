@@ -160,7 +160,7 @@ def test_a_to_b_to_a_restores_original_hash_and_delivery_history_survives() -> N
     assert back_to_a["historyPreserved"] is True
     # 候选 C 仍可审阅：再次选择 C 可成功
     review_c = choose_take(
-        {"selected": "A", "choose": "C", "candidates": candidates + [{"id": "C", "fileHash": "hash-c"}]}
+        {"selected": "A", "choose": "C", "candidates": [*candidates, {"id": "C", "fileHash": "hash-c"}]}
     )
     assert review_c["selected"] == "C"
     assert review_c["selectedHash"] == "hash-c"

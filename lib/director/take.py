@@ -297,7 +297,7 @@ def choose_take(payload: dict[str, Any]) -> dict[str, Any]:
                     warnings.append("duration_gap")
 
     # 迟到结果只加入候选与历史，绝不覆盖刚确定的选片
-    available = [take_id for take_id in order]
+    available = list(order)
     late_ids: list[str] = []
     for candidate in late_candidates:
         late_ids.append(candidate["id"])
