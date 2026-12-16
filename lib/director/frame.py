@@ -40,7 +40,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -75,7 +75,7 @@ def _supported_ratios(payload: dict[str, Any]) -> list[str] | None:
     return None
 
 
-def plan_frame(payload: dict[str, Any]) -> dict[str, Any]:
+def plan_frame(payload: Any) -> dict[str, Any]:
     """按精确画幅枚举计算复用项与复核项；同画幅不增加版本，取消切换恢复原计划。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "plan_frame 需要对象输入", path="$")
