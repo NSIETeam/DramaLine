@@ -37,7 +37,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     _validate_json(value)
     return copy.deepcopy(value)
 
@@ -51,7 +51,7 @@ def _validate_look(look: Any, path: str) -> str:
     return look.strip()
 
 
-def resolve_wardrobe(payload: dict[str, Any]) -> dict[str, Any]:
+def resolve_wardrobe(payload: Any) -> dict[str, Any]:
     """按镜头顺序映射起止镜号到闭区间索引，镜头级覆盖优先于场次，最后回退基础造型。"""
     if not isinstance(payload, dict):
         raise DirectorError("invalid_payload", "resolve_wardrobe 需要对象输入", path="$")
