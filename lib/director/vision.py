@@ -83,8 +83,7 @@ def sample_frames(duration_ms, evidence_ms, action_ms=()):
     if not evidence_ms:
         return []
     anchors = [0, duration_ms // 2, duration_ms]
-    for action in action_ms:
-        anchors.append(max(0, min(duration_ms, action)))
+    anchors.extend(max(0, min(duration_ms, action)) for action in action_ms)
     snapshots = []
     for anchor in anchors:
         nearest = min(evidence_ms, key=lambda frame: (abs(frame - anchor), frame))
@@ -159,11 +158,8 @@ def validate_review(payload: dict[str, Any]) -> dict[str, Any]:
     neighbor_tail = snapshot.get("neighborTailMs")
     if neighbor_tail is not None and (not _is_int(neighbor_tail) or neighbor_tail < -1):
         raise DirectorError("invalid_field", "neighborTailMs 必须是整数毫秒", path="neighborTailMs")
-    if neighbor_tail is not None and neighbor_tail >= 0 and neighbor_tail not in seen:
-        # 相邻镜尾帧只作为上下文，不混入本镜可引用证据
-        neighbor_valid = True
-    else:
-        neighbor_valid = False
+    # 相邻镜尾帧只作为上下文，不混入本镜可引用证据
+    neighbor_valid = neighbor_tail is not None and neighbor_tail >= 0 and neighbor_tail not in seen
 
     category_hint = snapshot.get("category")
     if category_hint is not None and category_hint not in CATEGORIES:
@@ -232,7 +228,7 @@ def validate_review(payload: dict[str, Any]) -> dict[str, Any]:
                 manual_reasons.append("no_evidence")
             else:
                 parsed_evidence = []
-                for index, item in enumerate(raw_evidence):
+                for item in raw_evidence:
                     parsed, error = _parse_evidence_item(item, valid_times)
                     if error is not None:
                         rejected = True
@@ -264,9 +260,13 @@ def validate_review(payload: dict[str, Any]) -> dict[str, Any]:
 
     if mismatch and not rejected:
         manual_reasons.append("mismatch_detected")
-    if not evidence_sufficient and "no_evidence" not in manual_reasons and "fabricated_evidence" not in manual_reasons:
-        if result is None:
-            manual_reasons.append("no_evidence")
+    if (
+        not evidence_sufficient
+        and "no_evidence" not in manual_reasons
+        and "fabricated_evidence" not in manual_reasons
+        and result is None
+    ):
+        manual_reasons.append("no_evidence")
 
     review = bool(
         mismatch
