@@ -45,7 +45,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     """校验后深拷贝，保持纯函数返回新对象。"""
     _validate_json(value)
     return copy.deepcopy(value)
