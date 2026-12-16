@@ -62,7 +62,7 @@ def _is_ignored(char):
     if char.isspace():
         return True
     category = unicodedata.category(char)
-    return category.startswith("P") or category.startswith("Z")
+    return category.startswith(("P", "Z"))
 
 
 def _normalize(text):
@@ -267,15 +267,12 @@ def diff_dialogue(payload: dict[str, Any]) -> dict[str, Any]:
         first_position = edits[0]["position"]
         if interval_end is not None and expected_chars:
             ratio = min(1.0, max(0.0, first_position / len(expected_chars)))
-            seek = start_ms + int(round(ratio * (interval_end - start_ms)))
+            seek = start_ms + round(ratio * (interval_end - start_ms))
         else:
             seek = start_ms
     else:
         seek = start_ms
-    if interval_end is not None:
-        seek = max(start_ms, min(interval_end, seek))
-    else:
-        seek = max(start_ms, seek)
+    seek = max(start_ms, min(interval_end, seek)) if interval_end is not None else max(start_ms, seek)
 
     reasons: list[str] = []
     if empty_transcription:
@@ -284,10 +281,7 @@ def diff_dialogue(payload: dict[str, Any]) -> dict[str, Any]:
         reasons.append("no_audio_track")
     if out_of_range:
         reasons.append("timestamp_out_of_range")
-    if not has_audio or empty_transcription:
-        match = False
-    else:
-        match = text_match and not out_of_range
+    match = False if not has_audio or empty_transcription else text_match and not out_of_range
     if not match and not (not has_audio or empty_transcription or out_of_range):
         reasons.append("dialogue_mismatch")
     if critical:
