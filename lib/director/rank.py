@@ -75,15 +75,14 @@ def _parse_scores(raw, path, take_id):
                 path=path,
                 affected_ids=[take_id],
             )
-        for key, value in zip(DIMENSIONS, raw, strict=True):
-            scores[key] = value
+        scores.update(zip(DIMENSIONS, raw, strict=True))
     elif isinstance(raw, dict):
         for key in DIMENSIONS:
             if key not in raw:
                 raise DirectorError(
                     "missing_field", f"缺少维度评分 {key}", path=f"{path}.{key}", affected_ids=[take_id]
                 )
-            scores[key] = raw[key]
+        scores.update({key: raw[key] for key in DIMENSIONS})
     else:
         raise DirectorError("invalid_field", "评分必须是对象或 4 项数组", path=path, affected_ids=[take_id])
     for key in DIMENSIONS:
