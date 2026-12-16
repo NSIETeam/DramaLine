@@ -46,7 +46,7 @@ def _validate_json(value, path="$"):
     raise DirectorError("invalid_json", f"不支持的 JSON 类型：{type(value).__name__}", path=path)
 
 
-def _clone_json(value):
+def _clone_json(value: Any) -> Any:
     """校验后深拷贝，保持纯函数返回新对象。"""
     _validate_json(value)
     return copy.deepcopy(value)
@@ -245,18 +245,22 @@ def resolve_entities(payload: dict[str, Any]) -> dict[str, Any]:
             relations.append(triple)
 
     for alias, subjects in attachment_subject.items():
-        if alias in alias_map and alias not in ambiguous_aliases and subjects != {alias_map[alias]}:
-            if not any(
+        if (
+            alias in alias_map
+            and alias not in ambiguous_aliases
+            and subjects != {alias_map[alias]}
+            and not any(
                 item.get("alias") == alias and item.get("reason") == "unconfirmed_identity" for item in ambiguities
-            ):
-                ambiguities.append(
-                    {
-                        "alias": alias,
-                        "reason": "unconfirmed_identity",
-                        "candidates": [alias_map[alias], *sorted(subjects)],
-                        "evidence": [],
-                    }
-                )
+            )
+        ):
+            ambiguities.append(
+                {
+                    "alias": alias,
+                    "reason": "unconfirmed_identity",
+                    "candidates": [alias_map[alias], *sorted(subjects)],
+                    "evidence": [],
+                }
+            )
 
     extracted = data.get("extracted", [])
     if not isinstance(extracted, list):
@@ -286,7 +290,14 @@ def resolve_entities(payload: dict[str, Any]) -> dict[str, Any]:
             subject_raw = item.get("subject")
             predicate = item.get("predicate")
             obj = item.get("object")
-            if not all(isinstance(value, str) and value.strip() for value in (subject_raw, predicate, obj)):
+            if (
+                not isinstance(subject_raw, str)
+                or not subject_raw.strip()
+                or not isinstance(predicate, str)
+                or not predicate.strip()
+                or not isinstance(obj, str)
+                or not obj.strip()
+            ):
                 rejected.append({"index": index, "reason": "missing_field", "path": path})
                 continue
             subject = canonical(subject_raw.strip())
@@ -296,28 +307,28 @@ def resolve_entities(payload: dict[str, Any]) -> dict[str, Any]:
             triple = [subject, predicate.strip(), obj]
             if triple not in relations:
                 relations.append(triple)
-            evidence.update(int(value) for value in evidence_list)
+            evidence.update(int(value) for value in evidence_list if isinstance(value, int))
         elif kind == "person":
             name = item.get("name")
             if not isinstance(name, str) or not name.strip():
                 rejected.append({"index": index, "reason": "missing_field", "path": f"{path}.name"})
                 continue
             add_unique(people, canonical(name.strip()))
-            evidence.update(int(value) for value in evidence_list)
+            evidence.update(int(value) for value in evidence_list if isinstance(value, int))
         elif kind == "location":
             name = item.get("name")
             if not isinstance(name, str) or not name.strip():
                 rejected.append({"index": index, "reason": "missing_field", "path": f"{path}.name"})
                 continue
             add_unique(locations, name.strip())
-            evidence.update(int(value) for value in evidence_list)
+            evidence.update(int(value) for value in evidence_list if isinstance(value, int))
         elif kind == "prop":
             name = item.get("name")
             if not isinstance(name, str) or not name.strip():
                 rejected.append({"index": index, "reason": "missing_field", "path": f"{path}.name"})
                 continue
             add_unique(props, name.strip())
-            evidence.update(int(value) for value in evidence_list)
+            evidence.update(int(value) for value in evidence_list if isinstance(value, int))
         else:
             rejected.append({"index": index, "reason": "unknown_kind", "kind": kind, "path": f"{path}.kind"})
 
