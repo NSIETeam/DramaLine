@@ -71,13 +71,17 @@ if (root / "hgweb").is_dir():
     shutil.copytree(
         "hgweb",
         target / "hgweb",
-        ignore=shutil.ignore_patterns(".DS_Store", "stream-cache", "download", "apikeys.json"),
+        ignore=shutil.ignore_patterns(".DS_Store", "._*", "stream-cache", "download", "apikeys.json"),
     )
 if (root / "hits-data").is_dir():
-    shutil.copytree("hits-data", target / "hits-data", ignore=shutil.ignore_patterns(".DS_Store"))
+    shutil.copytree("hits-data", target / "hits-data", ignore=shutil.ignore_patterns(".DS_Store", "._*"))
 elif (root / "hits-data.tar.xz").is_file():
     with tarfile.open(root / "hits-data.tar.xz", "r:xz") as archive:
         archive.extractall(target)
+# macOS 的打包/解包可能物化 AppleDouble（._*）或 .DS_Store；这些不应进入签名封条与发行包。
+for junk in list(target.rglob("._*")) + list(target.rglob(".DS_Store")):
+    if junk.is_file():
+        junk.unlink()
 shutil.copytree("node_modules/openhongguo", target / "node_modules/openhongguo")
 shutil.copytree("node_modules/fflate", target / "node_modules/fflate")
 shutil.copy2(node, target / ("node.exe" if win else "node"))
@@ -139,7 +143,10 @@ if mac:
         )
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(out)], check=True)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(out)], check=True)
-    subprocess.run(["/usr/bin/ditto", "-c", "-k", "--keepParent", str(out), str(build / "Radar.zip")], check=True)
+    subprocess.run(
+        ["/usr/bin/ditto", "-c", "-k", "--keepParent", "--norsrc", "--noextattr", str(out), str(build / "Radar.zip")],
+        check=True,
+    )
 else:
     shutil.copy2(exe, out / exe.name)
     shutil.make_archive(str(build / "Radar"), "zip" if win else "gztar", out.parent, out.name)
