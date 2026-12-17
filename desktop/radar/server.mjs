@@ -8,10 +8,12 @@ import {refresh,lookup,series,comments,follow} from './source.mjs';
 import {download,limit} from './media.mjs';
 import {createShelf} from './shelf.mjs';
 import {insights} from './insights.mjs';
+import {syncForecasts} from './forecast.mjs';
 const s=openStore(),shelf=createShelf(s);
+syncForecasts(s);
 const port=Number(process.env.RADAR_PORT||17863);let host,origin;
 let updating,busy=false,archiving;
-const update=()=>updating??=refresh(s).finally(()=>{updating=null});
+const update=()=>updating??=refresh(s).then(result=>{syncForecasts(s);return result}).finally(()=>{updating=null});
 const server=http.createServer(async(req,res)=>{
  const send=(value,type='application/json; charset=utf-8',name)=>{if(name)res.setHeader('Content-Disposition',`attachment; filename="${name}"`);res.setHeader('Content-Type',type);res.end(type.startsWith('application/json')?JSON.stringify(value):value)};
  const fail=(msg,status=400)=>{res.statusCode=status;send({error:msg})};
@@ -29,7 +31,7 @@ const server=http.createServer(async(req,res)=>{
   if(p==='/api/archive'){
    if(offline)return fail('请先关闭页面离线');
    if(!s.state().rows.length)return fail('请先刷新热榜');
-   archiving??=import('./history.mjs').then(m=>m.backfill(s)).finally(()=>{archiving=null});
+   archiving??=import('./history.mjs').then(m=>m.backfill(s)).then(result=>{syncForecasts(s);return result}).finally(()=>{archiving=null});
    return send(await archiving);
   }
   if(p==='/api/insights'){const report=insights(s);return q.get('format')==='md'?send(report.markdown,'text/markdown; charset=utf-8',`brief-${report.end}.md`):send(report)}
@@ -75,9 +77,9 @@ const server=http.createServer(async(req,res)=>{
   if(p==='/api/check'){
    let o;try{o=JSON.parse((await body(2*1024*1024)).toString()||'{}')}catch{return fail('请求格式错误')}
    let text=String(o.text??''),target={kind:'text'};
-   if(o.kind==='report'){const r=s.get('report',String(o.id??''));if(!r)return fail('报告不存在');text=r.markdown;target={kind:'report',id:r.id,title:r.title}}
-   if(o.kind==='book'){const n=Number(o.n??0),key=`${o.id}:${n}`;const d=s.get('draft',key),c=s.get('chapter',key);if(!c&&!d)return fail('章节不存在');text=d?.markdown??c.text;target={kind:'book',id:String(o.id),n,title:`${s.get('bookMeta',String(o.id??''))?.title??''} 第${n+1}章`}}
-   if(!text.trim())return fail('没有可检查的文本');
+   if(o.kind==='report'){const r=s.get('report',String(o.id??''));if(!r)return fail('报告不存在');text=r.markdown.split('## 时间轴\n').at(-1).split('## 未匹配片段的弹幕')[0].split('\n').map(v=>/^\s+- 弹幕 /.test(v)?'':v).join('\n');target={kind:'report',id:r.id,title:r.title}}
+   if(o.kind==='book'){const n=Number(o.n??0),key=`${o.id}:${n}`;const d=s.get('draft',key),c=s.get('chapter',key);if(!c&&!d)return fail('章节不存在');text=d?.markdown??(await import('./book.mjs')).adaptChapter(c,n).markdown;target={kind:'book',id:String(o.id),n,title:`${s.get('bookMeta',String(o.id??''))?.title??''} 第${n+1}章`}}
+   if(o.kind&&!['text','book','report'].includes(o.kind))return fail('检查类型不支持');
    const {checkScript}=await import('./check.mjs');const banned=Array.isArray(o.banned)?o.banned.map(x=>String(x).slice(0,40)).slice(0,50):[];
    const wordBand={outline:{min:100},draft:{min:800,max:1200}}[String(o.band??'')]??null;
    return send({...checkScript(text,{banned,wordBand}),target});

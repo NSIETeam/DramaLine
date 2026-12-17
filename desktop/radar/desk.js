@@ -44,9 +44,9 @@ $('compareSource').onchange=$('span').onchange=()=>{chosen=[];renderCompare()};
 let activeBook='',chapterIndex=0,reading=false,currentStatus=null,heartbeat=null,books=[],titles=[],chapterSeq=0;
 function note(error){msg('bookMsg',error.message,'error')}
 function options(id,items,label,selected){const el=$(id);el.replaceChildren(new Option(label,''));items.forEach(b=>el.add(new Option(b.title,b.id)));el.value=selected||''}
-function bookControls(){const off=offline();for(const id of ['fqFetch','fqUpdate','linkBook'])$(id).disabled=off;}
+function bookControls(){const off=offline();for(const id of ['fqFetch','fqUpdate','linkBook','fqText','fqImport'])$(id).disabled=off;}
 $('offline').addEventListener('change',bookControls);
-async function library(){renderLibrary();loadForecasts();const data=await api('books');books=data.books;titles=data.titles;options('library',books,'选择已导入的书',activeBook);options('fqBooks',titles,'选择已跟踪小说',$('fqBooks').value||titles[0]?.id);drawNovel();bookControls()}
+async function library(){const data=await api('books');books=data.books;titles=data.titles;options('library',books,'选择已导入的书',activeBook);options('fqBooks',titles,'选择已跟踪小说',$('fqBooks').value||titles[0]?.id);drawNovel();bookControls()}
 $('tabBook').onclick=()=>{page(false);$('radar').hidden=true;$('shelf').hidden=false;$('tabBook').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');library().catch(note)};
 function drawNovel(){const x=titles.find(t=>t.id===$('fqBooks').value);$('bookPlot').replaceChildren();$('fqInfo').textContent='';$('fqNote').textContent='';if(!x)return;
  $('fqInfo').textContent=`${x.title} · ${x.author}　${x.metric} ${num(x.value)}`;
@@ -61,7 +61,7 @@ function progress(m){currentStatus=m;$('progress').textContent=({idle:'点击边
 async function readChapter(){const seq=++chapterSeq;if(!activeBook)return;const id=activeBook,n=chapterIndex;try{const {chapter,draft,meta}=await api('bookChapter',{id,n,read:reading?1:0});if(seq!==chapterSeq)return;progress(meta);$('chapterTitle').textContent=chapter.title;$('chapterN').value=n+1;$('chapterN').max=meta.total;$('chapterTotal').textContent='/ '+meta.total;$('prev').disabled=n===0;$('next').disabled=n+1===meta.total;$('exportChapter').hidden=!draft;$('exportChapter').href=url('bookExport',{id,n});$('readMode').textContent=reading?'停止跟读解析':'边读边拆';const view=$('parallelText');view.replaceChildren();if(!draft){view.append(node('p','当前章节尚未解析。'));return}const header=node('div',null,'pair');header.append(node('strong','小说原文'),node('strong','剧本粗稿 · 逐段核对'));view.append(header);for(const b of draft.blocks){const line=node('div',null,'pair');line.append(node('div',b.source),node('div',b.script.replace(/^### /,'')));view.append(line)}}catch(e){note(e)}}
 async function chooseBook(id){clearTimeout(heartbeat);activeBook=id;chapterIndex=0;reading=false;$('reader').hidden=!id;$('library').value=id;if(id)await readChapter()}
 $('library').onchange=()=>chooseBook($('library').value);
-async function putBook(body,name,link=false){try{msg('bookMsg','正在分章…');const m=await api('bookImport',{name,...local(),link:link?1:0},{...post,body});await library();await chooseBook(m.id);msg('bookMsg',`${m.title} · ${m.total} 章，已存本机。`,'ok')}catch(e){note(e)}}
+async function putBook(body,name,link=false){try{msg('bookMsg','正在分章…');const m=await api('bookImport',{name,...local(),link:link?1:0},{...post,body});await library();await chooseBook(m.id);msg('bookMsg',`${m.title} · ${m.total} 章，已存入工作台。`,'ok')}catch(e){note(e)}}
 $('bookFile').onchange=()=>{const f=$('bookFile').files[0];if(f)putBook(f,f.name)};$('pasteBook').onclick=()=>putBook($('bookText').value,'粘贴稿-'+new Date().toLocaleTimeString()+'.txt');$('linkBook').onclick=()=>putBook($('bookUrl').value,'',true);
 $('readMode').onclick=()=>{reading=!reading;readChapter()};$('prev').onclick=()=>{chapterIndex--;readChapter()};$('next').onclick=()=>{chapterIndex++;readChapter()};$('chapterN').onchange=()=>{chapterIndex=Math.max(0,Math.min(currentStatus.total-1,Math.floor(Number($('chapterN').value)||1)-1));readChapter()};
 async function job(pause){const id=activeBook;try{const m=await api('bookJob',{id,pause:pause?1:0},post);if(activeBook===id)progress(m)}catch(e){note(e)}}
@@ -91,7 +91,7 @@ $('tabInsight').onclick=async()=>{
 // —— 预测与凭据 ——
 function renderForecasts(d){const root=$('forecastList');root.replaceChildren();const rows=[...(d.pending||[]),...(d.settled||[])].sort((a,b)=>String(b.targetDate).localeCompare(String(a.targetDate)));
  if(!rows.length){root.append(node('p','暂无预测记录。连续 14 天数据达标后可生成。','empty'));return}
- for(const f of rows){const b=f.basis||{},title=state.rows.find(r=>r.id===f.subjectId)?.title||f.subjectId||'未命名';
+ for(const f of rows){const b=f.basis||{},title=f.title||state.rows.find(r=>r.id===f.subjectId)?.title||f.subjectId||'未命名';
   const wrap=node('div',null,'subpanel'),head=node('div',null,'line');
   const verdict=f.settled?({hit:'命中',miss:'偏差',insufficient:'数据不足'})[f.settled]||f.settled:`待对账 · 预测 ${num(Math.round(f.predicted))}`;
   head.append(node('strong',`${f.scope==='archive'?'公开档案':'本机'} · ${title} → ${f.targetDate}`),node('span',verdict,'badge'));wrap.append(head);
@@ -99,22 +99,32 @@ function renderForecasts(d){const root=$('forecastList');root.replaceChildren();
   const lines=(b.points||[]).map(p=>`${p.date}  ${p.heat==null?'缺测':num(p.heat)}`);
   lines.push('',`近 7 日均值 ${b.meanRecent==null?'—':num(Math.round(b.meanRecent))}　前 7 日均值 ${b.meanPrior==null?'—':num(Math.round(b.meanPrior))}　趋势 ${b.trendPerDay==null?'—':(b.trendPerDay>=0?'+':'')+num(Math.round(b.trendPerDay))}/日`);
   lines.push(`预测 ${num(Math.round(f.predicted))} → ${f.targetDate}（发出 ${f.issuedDate||'—'}）`);
-  const st=f.settlement;if(st&&st.actual!=null)lines.push(`实际 ${num(Math.round(st.actual))}　误差 ${(st.errorPct*100).toFixed(1)}%　方向 ${typeof st.direction==='object'?(st.direction?.verdict??'已记录'):st.direction??'—'}`);
+  const change=b.meanRecent-b.meanPrior;
+  lines.push(`依据：最近一周比前一周${change>0?'升高':change<0?'下降':'持平'} ${short(Math.abs(change))}，基线只延续差额的一半。结果是未来七日平均热度，不是单日峰值。`);
+  const st=f.settlement;if(st?.missingDates?.length)lines.push('待补齐：'+st.missingDates.join('、'));
+  if(st?.points)lines.push('实际窗口：'+st.points.map(p=>p.date+' '+(p.heat==null?'缺测':num(p.heat))).join('；'));
+  if(st&&st.actual!=null)lines.push(`实际 ${num(Math.round(st.actual))}　误差 ${st.errorPct==null?'无可比分母':(st.errorPct*100).toFixed(1)+'%'}　方向 ${typeof st.direction==='object'?(st.direction?.verdict??'已记录'):st.direction??'—'}`);
   det.append(sum,node('pre',lines.join('\n')));wrap.append(det);root.append(wrap)}
 }
 $('forecastSync').onclick=async()=>{$('forecastSync').disabled=true;try{renderForecasts(await api('forecastSync',{},post))}catch(e){$('forecastList').textContent=e.message}finally{$('forecastSync').disabled=false}};
 async function loadForecasts(){try{renderForecasts(await api('forecast'))}catch(e){$('forecastList').textContent=e.message}}
 // —— 团队共享剧本库与批注 ——
 let noteTarget=null,lastReportId=null;
-function showReportHook(data){lastReportId=data.id}
-function openNotes(it){noteTarget={kind:it.kind,targetId:it.id};$('notePanel').hidden=false;$('noteTitle').textContent=`批注 · ${it.title||'(未命名)'}`;refreshNotes()}
+function showReportHook(data){lastReportId=data?.id??null;$('checkReport').disabled=!lastReportId;$('checkPanel').hidden=true}
+$('tabLibrary').onclick=()=>{page(false);$('radar').hidden=true;$('tabRadar').setAttribute('aria-pressed','false');$('tabLibrary').setAttribute('aria-pressed','true');$('libraryPage').hidden=false;renderLibrary()};
+$('libraryRefresh').onclick=renderLibrary;
+let checkSeq=0,checkArgs,checkLabel;
+$('closeCheck').onclick=()=>{$('checkPanel').hidden=true};
+$('recheck').onclick=()=>runCheck(checkArgs,checkLabel);
+$('checkBand').onchange=$('recheck').onclick;
+function openNotes(it){$('noteAnchor').value='';$('noteText').value='';noteTarget={kind:it.kind,targetId:it.id};$('notePanel').hidden=false;$('noteTitle').textContent=`批注 · ${it.title||'(未命名)'}`;refreshNotes();$('notePanel').scrollIntoView({block:'center'})}
 async function refreshNotes(){if(!noteTarget)return;try{const d=await api('notes',{kind:noteTarget.kind,target:noteTarget.targetId});const root=$('noteList');root.replaceChildren();
  if(!d.notes.length){root.append(node('p','还没有批注。','empty'))}
- for(const n of d.notes){const row=node('div',null,'dayline');row.append(node('b',(n.anchor||'全文')+' · '+(n.at||'').slice(0,10)),node('small',n.text));const del=node('button','删除');del.onclick=async()=>{await api('noteDelete',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:n.id})});refreshNotes();renderLibrary()};row.append(del);root.append(row)}}catch(e){$('noteList').textContent=e.message}}
-$('noteAdd').onclick=async()=>{const text=$('noteText').value.trim();if(!noteTarget||!text)return;try{await api('note',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({targetKind:noteTarget.kind,targetId:noteTarget.targetId,anchor:$('noteAnchor').value.trim(),text})});$('noteText').value='';refreshNotes();renderLibrary()}catch(e){msg('bookMsg',e.message,'error')}};
+ for(const n of d.notes){const row=node('div',null,'dayline');row.append(node('b',(n.anchor||'全文')+' · '+(n.at||'').slice(0,10)),node('small',n.text));const del=node('button','删除');del.onclick=async()=>{if(!confirm('确定删除这条批注？'))return;await api('noteDelete',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:n.id})});refreshNotes();renderLibrary()};row.append(del);root.append(row)}}catch(e){$('noteList').textContent=e.message}}
+$('noteAdd').onclick=async()=>{const text=$('noteText').value.trim();if(!noteTarget||!text)return;try{await api('note',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({targetKind:noteTarget.kind,targetId:noteTarget.targetId,anchor:$('noteAnchor').value.trim(),text})});$('noteText').value='';refreshNotes();renderLibrary()}catch(e){$('noteList').textContent=e.message}};
 $('noteClose').onclick=()=>{$('notePanel').hidden=true};
-async function runCheck(args,label){$('checkPanel').hidden=false;$('checkTarget').textContent=label||'';const root=$('checkResults');root.replaceChildren(node('p','检查中…'));
- try{const r=await api('check',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,band:$('checkBand').value})});root.replaceChildren();
+async function runCheck(args,label){const seq=++checkSeq;checkArgs=args;checkLabel=label;const box=$('checkPanel');const anchor=!$('studio').hidden?$('reports'):!$('shelf').hidden?$('reader'):$('libraryPanel');anchor.after(box);box.hidden=false;box.scrollIntoView({block:'center'});$('checkTarget').textContent=label||'';const root=$('checkResults');root.replaceChildren(node('p','检查中…'));
+ try{const r=await api('check',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,band:$('checkBand').value,banned:$('banned').value.split(/[，,]/).map(x=>x.trim()).filter(Boolean)})});if(checkSeq!==seq)return;root.replaceChildren();
   const stats=node('p',`场景 ${r.stats.scenes} · 行 ${r.stats.lines} · 对白 ${r.stats.dialogueChars} 字 · 估算 ${Math.round(r.stats.estimatedSeconds)} 秒`);
   root.append(stats);
   const items=[...(r.blocking||[]).map(x=>({...x,lv:'阻断'})),...(r.warnings||[]).map(x=>({...x,lv:'提醒'}))];
@@ -123,20 +133,24 @@ async function runCheck(args,label){$('checkPanel').hidden=false;$('checkTarget'
  }catch(e){root.replaceChildren(node('p',e.message,'error'))}}
 $('checkChapter').onclick=()=>runCheck({kind:'book',id:activeBook,n:chapterIndex},`第 ${chapterIndex+1} 章`);
 $('checkReport').onclick=()=>{if(lastReportId)runCheck({kind:'report',id:lastReportId},'拆剧报告')};
-async function renderLibrary(){try{const d=await api('library');const root=$('libraryList');root.replaceChildren();
+async function renderLibrary(){const root=$('libraryList');try{const d=await api('library');root.replaceChildren();
  if(!d.items.length){root.append(node('p','尚无已解析内容。在「搜剧拆剧」或「小说拆本」生成后会出现在这里。','empty'));return}
  const t=node('table'),head=t.createTHead().insertRow(),tbody=t.createTBody();for(const x of ['类型','标题','来源','更新','批注','操作'])head.append(node('th',x));
  for(const it of d.items){const tr=tbody.insertRow();tr.insertCell().textContent=it.kind==='report'?'拆剧报告':'小说台本';tr.insertCell().textContent=it.title||'(未命名)';tr.insertCell().textContent=it.source||'—';
   tr.insertCell().textContent=it.at?new Date(it.at).toLocaleString('zh-CN',{hour12:false}).slice(5,16):'—';tr.insertCell().textContent=String(it.notes??0);
-  const cell=tr.insertCell();const open=node('button','打开');open.onclick=()=>{
-   if(it.kind==='book'){page(false);$('shelf').hidden=false;$('tabRadar').setAttribute('aria-pressed','false');$('tabBook').setAttribute('aria-pressed','true');chooseBook(it.id)}
-   else{page(true);$('tabStudio').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');const sel=$('reportSelect');sel.value=it.id;sel.dispatchEvent(new Event('change'))}};cell.append(open);
+  const cell=tr.insertCell();const open=node('button','打开');open.onclick=async()=>{
+   if(it.kind==='book'){page(false);$('shelf').hidden=false;$('tabRadar').setAttribute('aria-pressed','false');$('tabBook').setAttribute('aria-pressed','true');await library();await chooseBook(it.id);if(it.done) {reading=true;await readChapter()}$('reader').scrollIntoView()}
+   else{page(true);$('tabStudio').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');const r=await api('report',{id:it.id});reportSeq++;if(!state.reports.some(x=>x.id===it.id))state.reports.unshift(it);reportOptions(it.id);showReport(r);$('reports').scrollIntoView()}};cell.append(open);
   const nb=node('button','批注');nb.onclick=()=>openNotes(it);cell.append(nb);
-  if(it.kind==='report'){const cb=node('button','检查');cb.onclick=()=>runCheck({kind:'report',id:it.id},it.title);cell.append(cb)}}
+  {const cb=node('button',it.kind==='book'?'检查首章':'检查');cb.onclick=()=>runCheck({kind:it.kind,id:it.id,n:0},it.title);cell.append(cb)}}
  root.append(t)}catch(e){root.replaceChildren(node('p',e.message,'error'))}}
 async function pollJob(id,el,onDone){const timer=setInterval(async()=>{try{const j=await api('job',{id});const last=j.steps?.at(-1);el.textContent=(last?`${last.name} ${last.status==='done'?'✓':last.status==='error'?'✗':'…'} ${last.detail||''}`:'')+'　'+j.status;
  if(j.status!=='running'){clearInterval(timer);onDone?.(j)}}catch(e){clearInterval(timer);el.textContent=e.message}},800)}
-$('fqText').onclick=async()=>{const id=$('fqBooks').value;if(!id)return msg('fqMsg','先选择一部已跟踪的小说。','error');try{msg('fqMsg','正在获取公开章节…');const r=await api('fanqieText',{id},post);
- pollJob(r.jobId,$('fqMsg'),async j=>{if(j.status==='done'){msg('fqMsg','正文已入库，可在书架打开。锁定章节未获取。','ok');await library();if(j.bookKey)await chooseBook(j.bookKey)}else msg('fqMsg',j.error||'获取失败','error')})}catch(e){msg('fqMsg',e.message,'error')}};
+let selectedBook=null;
+function resetPick(){selectedBook=null;$('chapterPick').hidden=true;$('fqConsent').checked=false}
+$('fqBooks').addEventListener('change',resetPick);
+$('fqText').onclick=async()=>{resetPick();const id=$('fqBooks').value;if(!id||offline())return msg('fqMsg','请先联网选择一部已跟踪的小说。','error');try{msg('fqMsg','读取公开目录…');const d=await api('fanqieBook',{id});if(id!==$('fqBooks').value)return;selectedBook=d;const sel=$('fqStart');sel.replaceChildren();for(const c of d.chapters){const o=new Option(c.title+(c.locked?' · 锁定':''),c.n);o.disabled=c.locked;sel.add(o)}const first=d.chapters.find(c=>!c.locked);if(!first)return msg('fqMsg','没有可读取的公开章节。');sel.value=String(first.n);$('chapterPick').hidden=false;msg('fqMsg',`${d.title} · 共 ${d.chapters.length} 章；只导入选定范围内可核验的公开正文。`)}catch(e){msg('fqMsg',e.message,'error')}};
+$('fqImport').onclick=async()=>{if(!selectedBook||selectedBook.id!==$('fqBooks').value||offline()||!$('fqConsent').checked)return msg('fqMsg','请确认篇目和使用授权。','error');const id=selectedBook.id;$('fqImport').disabled=true;try{const r=await api('fanqieText',{id,authorized:1,start:$('fqStart').value,count:$('fqCount').value},post);resetPick();pollJob(r.jobId,$('fqMsg'),async j=>{bookControls();if(j.status==='done'){await library();await chooseBook(j.bookKey);msg('fqMsg',`已收 ${j.fetched} 章，跳过锁定 ${j.skippedLocked} 章，未取得 ${j.missing} 章。${j.missing?'可按原范围重试。':''}`,'ok');$('reader').scrollIntoView()}else msg('fqMsg',j.error||'获取失败','error')})}catch(e){bookControls();msg('fqMsg',e.message,'error')}};
+
 load();
 if(location.pathname.endsWith('/studio'))$('tabStudio').click();

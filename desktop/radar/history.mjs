@@ -20,7 +20,7 @@ export async function backfill(s){
    if(!r.ok)continue;
    const text=await r.text();if(!text.includes(`show/radar/${id}`))continue;
    const entries=parseArchive(text,asOf);if(!entries.length)continue;
-   s.put('archive',id,{at,source,entries});count++;points+=entries.length;
+   const byDate=new Map([...(s.get('archive',id)?.entries??[]),...entries].map(p=>[p.date,p]));s.put('archive',id,{at,source,entries:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date))});count++;points+=entries.length;
   }catch(e){console.warn(id,e.cause?.code||e.name);if(e.cause?.code==='UNABLE_TO_VERIFY_LEAF_SIGNATURE')break}
   finally {await new Promise(resolve=>setTimeout(resolve,450))}
  }
