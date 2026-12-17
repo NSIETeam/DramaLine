@@ -1,0 +1,52 @@
+name: Tauri Radar
+on:
+  pull_request:
+    paths: ['desktop/radar/**', '.github/workflows/radar.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop/radar
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Install locked dependencies and test offline
+        run: |
+          mkdir -p src-tauri/runtime
+          npm exec --yes --package=pnpm@11.28.5 -- pnpm install --ignore-scripts --frozen-lockfile
+          node --test *.test.mjs
+          curl -fsSL "https://raw.githubusercontent.com/nodejs/node/$(node -v)/LICENSE" -o node-license.txt
+      - name: Build Tauri and smoke-test packaged runtime
+        run: |
+          python3 tauri-build.py
+          python3 - <<'PY'
+          import os, pathlib, subprocess
+          root = next(pathlib.Path('dist').rglob('runtime/server.mjs')).parent.resolve()
+          node = str(root / ('node.exe' if os.name == 'nt' else 'node'))
+          subprocess.run([node,'--test','smoke.test.mjs'], env={**os.environ, 'TEST_ROOT':str(root),'TEST_NODE':node},check=True)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Radar-${{ matrix.os }}
+          path: desktop/radar/dist/Radar.*
+          if-no-files-found: error
+          retention-days: 14

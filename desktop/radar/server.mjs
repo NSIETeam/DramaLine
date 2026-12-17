@@ -1,0 +1,110 @@
+import http from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {dir,openStore} from './storage.mjs';
+import {refresh,lookup,series,comments,follow} from './source.mjs';
+import {download,limit} from './media.mjs';
+import {createShelf} from './shelf.mjs';
+import {insights} from './insights.mjs';
+const s=openStore(),shelf=createShelf(s);
+const port=Number(process.env.RADAR_PORT||17863);let host,origin;
+let updating,busy=false,archiving;
+const update=()=>updating??=refresh(s).finally(()=>{updating=null});
+const server=http.createServer(async(req,res)=>{
+ const send=(value,type='application/json; charset=utf-8',name)=>{if(name)res.setHeader('Content-Disposition',`attachment; filename="${name}"`);res.setHeader('Content-Type',type);res.end(type.startsWith('application/json')?JSON.stringify(value):value)};
+ const fail=(msg,status=400)=>{res.statusCode=status;send({error:msg})};
+ res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'");
+ if(req.headers.host!==host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'||req.method==='POST'&&req.headers.origin!==origin)return fail('仅限本机工作台操作',403);
+ const {pathname:p,searchParams:q}=new URL(req.url,origin);const id=q.get('id'),ep=q.get('episode'),file=q.get('file'),offline=q.get('offline')==='1';
+ const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze'].includes(p)?'POST':'GET';if(req.method!==method)return fail('方法不匹配',405);
+ async function body(max){let n=0;const chunks=[];for await(const b of req){if((n+=b.length)>max)throw Error('文件超出大小限制');chunks.push(b)}return Buffer.concat(chunks)}
+ async function media(){if(!/^[a-f0-9-]{36}\.mp4$/.test(file))throw Error('文件无效');return readFile(join(dir,file))}
+ try{
+  if(p.startsWith('/api/book')||p.startsWith('/api/fanqie'))return await shelf({p,q,body,send,fail});
+  if(p==='/desk.js')return send(await readFile(new URL('desk.js',import.meta.url)),'text/javascript; charset=utf-8');
+  if(p==='/')return send(await readFile(new URL('index.html',import.meta.url)),'text/html; charset=utf-8');
+  if(p==='/api/watch'){try{await follow(s,id,q.get('active')==='1');return send(s.state())}catch{return fail('关注未成功，请检查网络、该剧热度是否可用及关注数是否达到 20 部。')}}
+  if(p==='/api/archive'){
+   if(offline)return fail('请先关闭页面离线');
+   if(!s.state().rows.length)return fail('请先刷新热榜');
+   archiving??=import('./history.mjs').then(m=>m.backfill(s)).finally(()=>{archiving=null});
+   return send(await archiving);
+  }
+  if(p==='/api/insights'){const report=insights(s);return q.get('format')==='md'?send(report.markdown,'text/markdown; charset=utf-8',`brief-${report.end}.md`):send(report)}
+  if(p==='/api/state')return send(s.state());
+  if(p==='/api/refresh'){try{return send(await update())}catch{return fail('本次热播榜数据不完整或网络不可用，已保留上次快照。',503)}}
+  if(p==='/api/search')return send(await lookup(s,(q.get('q')||'').trim().slice(0,80),offline));
+  if(p==='/api/series')return send(await series(s,id,offline));
+  if(p==='/api/media')return send(await media(),'video/mp4',file);
+  if(p==='/api/report'){const r=s.get('report',id);if(!r)return fail('未找到报告',404);const fmt=q.get('format');if(['srt','md'].includes(fmt))return send(fmt==='srt'?r.srt:r.markdown,'text/plain; charset=utf-8',`script-${id}.${fmt}`);return send(r)}
+  if(p==='/api/download'){if(busy)return fail('已有媒体任务');busy=true;try{return send(await download(JSON.parse(await body(8192)).url,dir))}catch{return fail('未能下载，请提供有下载权、不跳转、未加密的公网 HTTPS MP4 直链（≤250 MiB）。')}finally{busy=false}}
+  const meta=s.get('series',id),episode=s.get('episodes',id)?.find(x=>x.id===ep),sample=s.get('comments',`${id}:${ep}`);
+  if(p==='/api/comments'||p==='/api/material'){
+   if(!episode)return fail('请先选择已缓存的分集');
+   if(p==='/api/comments')return send(await comments(s,id,ep));
+   return send({series:meta,episode,sample},'application/json',`episode-${ep}.json`);
+  }
+  if(p==='/api/job')return send(s.get('job',id)??{steps:[],status:'unknown'});
+  if(p==='/api/library'){
+   const notes=s.all('note'),count=(kind,target)=>notes.filter(n=>n.targetKind===kind&&n.targetId===target).length;
+   const reports=s.all('report').map(r=>({kind:'report',id:r.id,title:r.title,at:r.jobLog?.[0]?.at??null,source:(/来源：([^；\n]+)/.exec(r.markdown??'')?.[1]??'素材').trim(),notes:count('report',r.id)}));
+   const books=s.all('bookMeta').map(b=>({kind:'book',id:b.id,title:b.title,at:b.at??null,source:b.provenance?.source??'导入文件',total:b.total,done:b.done,status:b.status,notes:count('book',b.id)}));
+   return send({items:[...reports,...books].sort((a,b)=>String(b.at??'').localeCompare(String(a.at??'')))});
+  }
+  if(p==='/api/notes'){const kind=q.get('kind'),target=q.get('target');return send({notes:s.all('note').filter(n=>(!kind||n.targetKind===kind)&&(!target||n.targetId===target))})}
+  if(p==='/api/note'){
+   let o;try{o=JSON.parse((await body(65536)).toString()||'{}')}catch{return fail('批注格式错误')}
+   const text=String(o.text??'').trim().slice(0,2000);if(!text)return fail('批注内容为空');
+   const store2=o.targetKind==='report'?'report':o.targetKind==='book'?'bookMeta':null;if(!store2||!s.get(store2,String(o.targetId??'')))return fail('批注目标不存在');
+   const note={id:randomUUID(),targetKind:o.targetKind,targetId:String(o.targetId),anchor:String(o.anchor??'').slice(0,120),text,at:new Date().toISOString()};s.put('note',note.id,note);return send(note);
+  }
+  if(p==='/api/noteDelete'){
+   let o;try{o=JSON.parse((await body(8192)).toString()||'{}')}catch{return fail('请求格式错误')}
+   if(!s.get('note',String(o.id??'')))return fail('批注不存在');s.db.prepare("DELETE FROM docs WHERE kind='note' AND k=?").run(String(o.id));return send({deleted:true});
+  }
+  if(p==='/api/check/rules')return send({rules:[
+   {rule:'B1',level:'blocking',name:'空内容'},{rule:'B2',level:'blocking',name:'重复场号'},
+   {rule:'B3',level:'blocking',name:'场号乱序'},{rule:'B4',level:'blocking',name:'时间轴乱序'},
+   {rule:'W1',level:'warning',name:'疑似错名（编辑距离 1）'},{rule:'W2',level:'warning',name:'相邻重复台词'},
+   {rule:'W3',level:'warning',name:'占位符'},{rule:'W4',level:'warning',name:'单场时长超 120 秒'},
+   {rule:'W5',level:'warning',name:'自定义禁用词'},{rule:'W6',level:'warning',name:'台词单句超 30 字'},
+   {rule:'W7',level:'warning',name:'单集字数出界（按口径）'},{rule:'W8',level:'warning',name:'疑似书面腔／AI 腔'}],
+   bands:[{id:'',name:'不查单集字数'},{id:'outline',name:'提纲口径 · 每集不少于 100 字'},{id:'draft',name:'正文口径 · 每集 800–1200 字'}]});
+  if(p==='/api/check'){
+   let o;try{o=JSON.parse((await body(2*1024*1024)).toString()||'{}')}catch{return fail('请求格式错误')}
+   let text=String(o.text??''),target={kind:'text'};
+   if(o.kind==='report'){const r=s.get('report',String(o.id??''));if(!r)return fail('报告不存在');text=r.markdown;target={kind:'report',id:r.id,title:r.title}}
+   if(o.kind==='book'){const n=Number(o.n??0),key=`${o.id}:${n}`;const d=s.get('draft',key),c=s.get('chapter',key);if(!c&&!d)return fail('章节不存在');text=d?.markdown??c.text;target={kind:'book',id:String(o.id),n,title:`${s.get('bookMeta',String(o.id??''))?.title??''} 第${n+1}章`}}
+   if(!text.trim())return fail('没有可检查的文本');
+   const {checkScript}=await import('./check.mjs');const banned=Array.isArray(o.banned)?o.banned.map(x=>String(x).slice(0,40)).slice(0,50):[];
+   const wordBand={outline:{min:100},draft:{min:800,max:1200}}[String(o.band??'')]??null;
+   return send({...checkScript(text,{banned,wordBand}),target});
+  }
+  if(p==='/api/forecast'||p==='/api/forecastSync'){
+   const mod=await import('./forecast.mjs');const sync=p==='/api/forecastSync'?mod.syncForecasts(s):null;return send({sync,...mod.listForecasts(s)});
+  }
+  if(p==='/api/analyze'){
+   if(busy)return fail('已有媒体任务');busy=true;
+   const job={id:/^[a-f0-9-]{36}$/.test(q.get('job')??'')?q.get('job'):randomUUID(),status:'running',startedAt:new Date().toISOString(),steps:[]};
+   const step=(name,status='running',detail='')=>{job.steps.push({name,status,detail,at:new Date().toISOString()});s.put('job',job.id,job)};
+   try{const {analyze}=await import('./episode.mjs');const name=file||q.get('name')||'素材';
+    step('读取素材');const bytes=file?await media():await body(limit);step('读取素材','done',`${name} · ${(bytes.length/1048576).toFixed(1)} MB`);
+    const result=await analyze({name,bytes,consent:q.get('consent')==='1'&&!offline,comments:sample?.comments??[],onStep:(n,d)=>step(n,'done',d)});
+    const title=episode?`${meta.title} 第${episode.number}集`:name;
+    const r={id:randomUUID(),jobId:job.id,title,jobLog:job.steps,markdown:`# ${title}\n\n来源：${/\.(srt|vtt)$/i.test(name)?'导入字幕':'音频识别'}；非原始拍摄剧本。${sample?`已采样弹幕 ${sample.comments.length} 条${sample.partial?'（不完整）':''}，未校验片源版本。`:'未加载弹幕。'}\n\n${result.markdown}`,srt:result.srt};
+    step('报告生成','done','已保存到本机');s.put('report',r.id,r);job.status='done';job.reportId=r.id;s.put('job',job.id,job);return send(r)
+   }catch(e){job.status='error';job.error=/[\u4e00-\u9fff]/.test(e.message)?e.message.slice(0,180):'分析失败，请检查媒体和转写配置';s.put('job',job.id,job);return fail(job.error)}finally{busy=false}
+  }
+  return fail('未找到',404);
+ }catch{return fail('服务暂不可用，请检查网络或尝试离线模式',503)}
+});
+server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'端口已占用，请检查已打开的研究台。':e.message);process.exitCode=1});
+server.listen(port,'127.0.0.1',()=>{
+ host=`127.0.0.1:${server.address().port}`;origin=`http://${host}`;console.log(origin);
+ if(process.argv.includes('--open')){
+  const win=process.platform==='win32';execFile(win?'rundll32.exe':process.platform==='darwin'?'open':'xdg-open',win?['url.dll,FileProtocolHandler',origin]:[origin],()=>{});
+ }
+});
+if(process.argv.includes('--child')){process.stdin.resume();process.stdin.on('end',()=>process.exit(0))}
