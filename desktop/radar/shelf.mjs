@@ -14,6 +14,29 @@ function decode(bytes){
  if(bytes[0]===254&&bytes[1]===255)return new TextDecoder('utf-16be').decode(bytes);
  try{return new TextDecoder('utf8',{fatal:true}).decode(bytes)}catch{return new TextDecoder('gb18030',{fatal:true}).decode(bytes)}
 }
+// Extract text tokens, never construct HTML or evaluate book markup.
+function epubText(html){
+ const tokens=html.match(/<[^>]*>|[^<]+/g)??[],out=[];
+ let body=false,skip=0;
+ for(const token of tokens){
+  if(token.startsWith('<')){
+   const tag=/^<(\/?)\s*([\w:-]+)/.exec(token);if(!tag)continue;
+   const name=tag[2].toLowerCase(),end=!!tag[1];
+   if(name==='body'){if(end)break;body=true;continue}
+   if(!body)continue;
+   if(['script','style','svg','iframe','object','template'].includes(name)){
+    if(!token.endsWith('/>'))skip=Math.max(0,skip+(end?-1:1));continue;
+   }
+   if(!skip&&/^(p|div|br|h[1-6]|li)$/.test(name))out.push('\n');
+  }else if(body&&!skip){
+   out.push(token.replace(/&(nbsp|quot|lt|gt|amp|apos|#x[\da-f]+|#\d+);/gi,(_,key)=>{
+    const k=key.toLowerCase();if(k[0]!=='#')return {nbsp:' ',quot:'"',lt:'<',gt:'>',amp:'&',apos:"'"}[k];
+    const cp=Number(k.slice(1).replace(/^x/,'0x'));return cp>0&&cp<=0x10ffff?String.fromCodePoint(cp):'�';
+   }));
+  }
+ }
+ return out.join('').trim();
+}
 function epub(bytes){
  let size=0,count=0;
  const files=unzipSync(bytes,{filter(f){
@@ -29,7 +52,7 @@ function epub(bytes){
  for(const [s] of opf.matchAll(/<itemref\s[^>]+>/gi)){
   const href=items.get(attr(s,'idref'));if(!href)continue;
   const key=posix.join(posix.dirname(path),decodeURIComponent(href.split('#')[0]));if(seen.has(key)||!files[key])continue;seen.add(key);
-  const html=decode(files[key]);const text=(html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]||'').replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<\/?(?:p|div|br|h[1-6]|li)\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&(nbsp|quot|lt|gt|amp|apos);/gi,(_,x)=>({nbsp:' ',quot:'"',lt:'<',gt:'>',amp:'&',apos:"'"})[x.toLowerCase()]).replace(/&#(x[\da-f]+|\d+);/gi,(_,x)=>String.fromCodePoint(parseInt(x[0]==='x'?x.slice(1):x,x[0]==='x'?16:10))).trim();
+  const text=epubText(decode(files[key]));
   if(text)chapters.push(text);
  }
  return chapters.join('\n\n');

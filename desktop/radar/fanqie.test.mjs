@@ -6,7 +6,8 @@ const id = '7143038691944959011';
 const source = `https://fanqienovel.com/page/${id}`;
 const book = { bookId: id, bookName: '十日终焉', author: '杀虫队队员' };
 function fixture(page) {
-  return new Response(`<script>(function(){window.__INITIAL_STATE__=${JSON.stringify({page})};\n})()</script>`);
+  const state = JSON.stringify({page}).replaceAll('<','\\u003c');
+  return new Response(`window.__INITIAL_STATE__=${state};\n</script>`);
 }
 
 test('保留长 ID 和官网原值，不把 readCount 当作在读', async t => {

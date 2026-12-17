@@ -32,12 +32,3 @@ export async function getChapterHtml(itemId) {
   if (!r.ok) throw new Error(`章节页请求失败：HTTP ${r.status}`);
   return await r.text();
 }
-export function chapterParagraphs(html) {
-  return [...String(html).matchAll(/<p>([\s\S]*?)<\/p>/g)]
-    .map(m => m[1].replace(/<[^>]*>/g,'').replace(/&(nbsp|quot|lt|gt|amp|apos);/gi,(_,x)=>({nbsp:' ',quot:'"',lt:'<',gt:'>',amp:'&',apos:"'"})[x.toLowerCase()]).trim())
-    .filter(Boolean);
-}
-export function fontUrl(html) {
-  return /url\((https:[^)]+\.otf)\)/.exec(html)?.[1] ?? null;
-}
-
