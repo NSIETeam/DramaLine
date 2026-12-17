@@ -7,6 +7,22 @@ const unavailable = () => new Error('无法确认该章节为公开免费、完�
 const fontError = () => new Error('公开章节字体或字形未通过验证');
 const entities = {amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:' '};
 
+// Fanqie's own reader (muye bundle) strips exactly this trailing paragraph from
+// chapterData.content before rendering: `/<p class="tt-novel-speak">([\s\S]*?)<\/p>/`.
+// It is a promo/author-note tail that is never part of the visible body, so a
+// chapter may only differ from the visible paragraphs by trailing paragraphs of
+// this exact class. Anything else is still a hard mismatch.
+// A promo paragraph must be a leaf paragraph (plain text, no nested tags or
+// closing </p>), and must be the last thing in content; nothing after it is
+// ever tolerated.
+const PROMO_TAIL = /<p class="tt-novel-speak"[^>]*>[^<]*<\/p>\s*$/;
+
+function stripPromo(content) {
+  let out = content;
+  while (PROMO_TAIL.test(out)) out = out.replace(PROMO_TAIL, '');
+  return out;
+}
+
 function decode(text) {
   return text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (_, key) => {
     if (Object.hasOwn(entities, key)) return entities[key];
@@ -50,8 +66,11 @@ export async function readPublicText(html) {
   catch { throw unavailable(); }
   if (c?.itemId !== id || c.status !== '1' || c.needPay !== 0 || c.isChapterLock !== false ||
       c.isPaidStory !== false || c.isPaidPublication !== false) throw unavailable();
+  if (typeof c.content !== 'string' || !c.content) throw unavailable();
   const body = html.match(/<div class="muye-reader-content noselect"><div>([\s\S]*?)<\/div>/)?.[1];
-  if (!body || body !== c.content || !/^(?:<p>[^<]*<\/p>\s*)+$/.test(body)) throw unavailable();
+  // Visible body must be byte-identical to the state content once trailing
+  // tt-novel-speak promo paragraphs are removed, and must be plain paragraphs.
+  if (!body || body !== stripPromo(c.content) || !/^(?:<p>[^<]*<\/p>\s*)+$/.test(body)) throw unavailable();
   const text = [...body.matchAll(/<p>([^<]*)<\/p>/g)].map(m => decode(m[1]).trim()).filter(Boolean).join('\n');
   if (/[\p{Cs}\p{Cn}\u0000-\u0008\u000b-\u001f\ufffd]/u.test(text)) throw unavailable();
   let custom = false;

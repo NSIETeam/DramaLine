@@ -13,6 +13,7 @@ const s=openStore(),shelf=createShelf(s);
 syncForecasts(s);
 const port=Number(process.env.RADAR_PORT||17863);let host,origin;
 let updating,busy=false,archiving;
+let theater,hitsSvc,fanqieRank,modelSvc,coachSvc;
 const update=()=>updating??=refresh(s).then(result=>{syncForecasts(s);return result}).finally(()=>{updating=null});
 const server=http.createServer(async(req,res)=>{
  const send=(value,type='application/json; charset=utf-8',name)=>{if(name)res.setHeader('Content-Disposition',`attachment; filename="${name}"`);res.setHeader('Content-Type',type);res.end(type.startsWith('application/json')?JSON.stringify(value):value)};
@@ -20,12 +21,19 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'");
  if(req.headers.host!==host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'||req.method==='POST'&&req.headers.origin!==origin)return fail('仅限本机工作台操作',403);
  const {pathname:p,searchParams:q}=new URL(req.url,origin);const id=q.get('id'),ep=q.get('episode'),file=q.get('file'),offline=q.get('offline')==='1';
- const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze','/api/extract','/api/research','/api/frames'].includes(p)?'POST':'GET';if(req.method!==method)return fail('方法不匹配',405);
+ const dynamicPaths=p.startsWith('/api/theater/')||p.startsWith('/api/hits')||p.startsWith('/api/fanqieRank/')||p==='/api/model'||p.startsWith('/api/model/')||p==='/api/coach'||p.startsWith('/api/coach/');
+ const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze','/api/extract','/api/research','/api/frames'].includes(p)?'POST':'GET';if(!dynamicPaths&&req.method!==method)return fail('方法不匹配',405);
  async function body(max){let n=0;const chunks=[];for await(const b of req){if((n+=b.length)>max)throw Error('文件超出大小限制');chunks.push(b)}return Buffer.concat(chunks)}
  async function media(){if(!/^[a-f0-9-]{36}\.mp4$/.test(file))throw Error('文件无效');return readFile(join(dir,file))}
  try{
+  if(p.startsWith('/api/theater/')){theater??=await import('./theater.mjs').then(m=>m.createTheater({s,dir}));return await theater.handle({req,res,p,q,body,send,fail,offline})}
+  if(p.startsWith('/api/hits')){hitsSvc??=await import('./hits.mjs').then(m=>m.createHits({s,dir}));return await hitsSvc.handle({req,res,p,q,body,send,fail,offline})}
+  if(p.startsWith('/api/fanqieRank/')){fanqieRank??=await import('./fanqie-rank.mjs').then(m=>m.createFanqieRank({s,dir}));return await fanqieRank.handle({req,res,p,q,body,send,fail,offline})}
+  if(p==='/api/model'||p.startsWith('/api/model/')){modelSvc??=await import('./model.mjs').then(m=>m.createModel({s}));return await modelSvc.handle({req,res,p,q,body,send,fail})}
+  if(p==='/api/coach'||p.startsWith('/api/coach/')){coachSvc??=await import('./coach.mjs').then(m=>m.createCoach({s}));return await coachSvc.handle({req,res,p,q,body,send,fail})}
   if(p.startsWith('/api/book')||p.startsWith('/api/fanqie'))return await shelf({p,q,body,send,fail});
   if(p==='/desk.js')return send(await readFile(new URL('desk.js',import.meta.url)),'text/javascript; charset=utf-8');
+  if(/^\/ui-(?:theater|hits|fanqie|coach)\.js$/.test(p))return send(await readFile(new URL(p.slice(1),import.meta.url)),'text/javascript; charset=utf-8');
   if(p==='/')return send(await readFile(new URL('index.html',import.meta.url)),'text/html; charset=utf-8');
   if(p==='/api/watch'){try{await follow(s,id,q.get('active')==='1');return send(s.state())}catch{return fail('关注未成功，请检查网络、该剧热度是否可用及关注数是否达到 20 部。')}}
   if(p==='/api/archive'){
@@ -157,4 +165,5 @@ server.listen(port,'127.0.0.1',()=>{
   const win=process.platform==='win32';execFile(win?'rundll32.exe':process.platform==='darwin'?'open':'xdg-open',win?['url.dll,FileProtocolHandler',origin]:[origin],()=>{});
  }
 });
+for(const ev of ['exit','SIGTERM','SIGINT'])process.on(ev,()=>{try{theater?.stop?.()}catch{}if(ev!=='exit')process.exit(0)});
 if(process.argv.includes('--child')){process.stdin.resume();process.stdin.on('end',()=>process.exit(0))}

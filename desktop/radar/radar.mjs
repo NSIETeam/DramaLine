@@ -24,13 +24,14 @@ export function store(path){
  }
  function state(){
   const history=db.prepare('SELECT at,d,rows FROM charts WHERE at IN (SELECT MAX(at) FROM charts GROUP BY d) ORDER BY at DESC LIMIT 120').all().reverse();
-  const byId=new Map(),topics=new Map(),daily=[];let top=[],total=0;
+  const byId=new Map(),topics=new Map(),topicHeat=new Map(),daily=[];let top=[],total=0;
   for(const {rows,d} of history){
    top=JSON.parse(rows).sort((a,b)=>b.heat-a.heat).map((x,i)=>({...x,rank:i+1})); total=top.reduce((s,x)=>s+x.heat,0);const sums=new Map();
    for(const x of top){const y=byId.get(x.id);byId.set(x.id,{...x,history:[...(y?.history??[]),{date:d,heat:x.heat,rank:x.rank}]});
     const t=sums.get(x.topic)??{name:x.topic,count:0,heat:0};t.count++;t.heat+=x.heat;sums.set(x.topic,t)}
    if(total>0&&top.length===30)for(const t of sums.values()){
     const series=topics.get(t.name)??[];series.push({date:d,heat:t.heat/total});topics.set(t.name,series);
+    const hs=topicHeat.get(t.name)??[];hs.push({date:d,heat:t.heat});topicHeat.set(t.name,hs);
    }
    daily.push({d,list:top});
   }
@@ -51,7 +52,7 @@ export function store(path){
   const at=history.at(-1)?.at??null, today=history.at(-1)?.d;
   const changes=a=>a.length>1&&a.at(-1).date===today&&deltaDays(today,a.at(-2).date)===1?a.at(-1).heat-a.at(-2).heat:null;
   const summary=new Map();for(const x of top){const t=summary.get(x.topic)??{name:x.topic,count:0,heat:0};t.count++;t.heat+=x.heat;summary.set(t.name,t)}
-  const overview=[...summary.values()].map(t=>{const a=topics.get(t.name)??[]; const pred=h=>a.at(-1)?.date===today?estimate(a,h):null;return {...t,share:total?t.heat/total:0,delta:changes(a),forecast7:pred(7),forecast28:pred(28),why7:explain(a,7),why28:explain(a,28)}}).sort((a,b)=>b.heat-a.heat);
+  const overview=[...summary.values()].map(t=>{const a=topics.get(t.name)??[]; const pred=h=>a.at(-1)?.date===today?estimate(a,h):null;return {...t,share:total?t.heat/total:0,delta:changes(a),forecast7:pred(7),forecast28:pred(28),why7:explain(a,7),why28:explain(a,28),history:a.map(p=>({date:p.date,share:p.heat})),heatHistory:(topicHeat.get(t.name)??[]).map(p=>({date:p.date,heat:p.heat}))}}).sort((a,b)=>b.heat-a.heat);
   for(const h of [7,28]){const k='forecast'+h;const sum=overview.reduce((s,t)=>s+(t[k]??0),0);if(overview.some(t=>t[k]==null)||!sum)overview.forEach(t=>t[k]=null);else overview.forEach(t=>t[k]/=sum)}
   const rows=[...byId.values()].map(x=>{const onChart=x.history.at(-1).date===today; return {...x,onChart,rank:onChart?x.rank:null,delta:changes(x.history),forecast7:onChart?estimate(x.history,7):null,forecast7Why:explain(x.history,7)}}).sort((a,b)=>(a.rank??999)-(b.rank??999));
   const warnings=[];if(!at)warnings.push('尚无热播榜快照，请联网刷新。');else{if(Date.now()-Date.parse(at)>86400000)warnings.push('缓存超过 24 小时，不代表实时热度。');if(top.length<30)warnings.push('榜单不足 30 条，暂停题材增量比较。');if(history.length<2)warnings.push('只有一天记录，尚不能计算日涨幅。')}
@@ -75,7 +76,10 @@ export function store(path){
    if(movers.length>=2)archiveDigest.push({date:aDates[i],movers,sample:comparable.length});
   }
   archiveDigest.reverse();
-  return {at,samplesToday:points.length,days:history.length,digest,archiveDigest,topics:overview,rows,watches,reports:all('report').map(({id,title})=>({id,title})),warning:warnings.join(' ')};
+  const archTopics=new Map();
+  for(const r of rows)for(const p of r.archive??[]){const m=archTopics.get(r.topic)??new Map();m.set(p.date,(m.get(p.date)??0)+p.heat);archTopics.set(r.topic,m)}
+  const archiveTopics=[...archTopics].map(([name,m])=>{const hist=[...m].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).map(([date,heat])=>({date,heat}));return {name,history:hist,last:hist.at(-1)?.heat??0,samples:hist.length}}).filter(t=>t.history.length).sort((a,b)=>b.last-a.last);
+  return {at,samplesToday:points.length,days:history.length,digest,archiveDigest,topics:overview,archiveTopics,rows,watches,reports:all('report').map(({id,title})=>({id,title})),warning:warnings.join(' ')};
  }
  return {db,get,put,all,add,state};
 }

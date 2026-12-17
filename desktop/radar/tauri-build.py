@@ -5,6 +5,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
@@ -37,6 +38,15 @@ for f in [
     "frames.mjs",
     "research.mjs",
     "speech.py",
+    "theater.mjs",
+    "hits.mjs",
+    "fanqie-rank.mjs",
+    "model.mjs",
+    "coach.mjs",
+    "ui-theater.js",
+    "ui-hits.js",
+    "ui-fanqie.js",
+    "ui-coach.js",
     "desk.js",
     "book.mjs",
     "fanqie.mjs",
@@ -57,6 +67,13 @@ for f in [
     "定时采集.py",
 ]:
     shutil.copy2(f, target / f)
+if (root / "hgweb").is_dir():
+    shutil.copytree("hgweb", target / "hgweb", ignore=shutil.ignore_patterns(".DS_Store", "stream-cache", "download", "apikeys.json"))
+if (root / "hits-data").is_dir():
+    shutil.copytree("hits-data", target / "hits-data", ignore=shutil.ignore_patterns(".DS_Store"))
+elif (root / "hits-data.tar.xz").is_file():
+    with tarfile.open(root / "hits-data.tar.xz", "r:xz") as archive:
+        archive.extractall(target)
 shutil.copytree("node_modules/openhongguo", target / "node_modules/openhongguo")
 shutil.copytree("node_modules/fflate", target / "node_modules/fflate")
 shutil.copy2(node, target / ("node.exe" if win else "node"))
@@ -108,8 +125,8 @@ if mac:
                 "CFBundleDisplayName": "红果研究台",
                 "CFBundleIdentifier": "cn.dramaline.hongguo.tauri",
                 "CFBundlePackageType": "APPL",
-                "CFBundleVersion": "7",
-                "CFBundleShortVersionString": "0.4.2",
+                "CFBundleVersion": "8",
+                "CFBundleShortVersionString": "0.5.0",
                 "LSMinimumSystemVersion": "14.0",
                 "NSHighResolutionCapable": True,
                 "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
