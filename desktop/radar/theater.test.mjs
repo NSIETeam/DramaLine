@@ -361,7 +361,7 @@ test('resolveExtractPaths：env 优先；常见路径/PATH 兜底；模型兼容
  assert.equal(r5.python,V('/san/bin','python3'));
  // RADAR_SPEECH_MODEL 指向缺文件的目录 → 明确报错而不是静默使用
  const r6=resolveExtractPaths({env:{RADAR_SPEECH_MODEL:'/badmodel'},home:n('/home/u'),platform:'darwin',exists:p=>p===V('/home/u','.local','bin','ffmpeg')||p===n('/usr/local/bin/python3')||p===n('/badmodel')||p===n('/opt/radar-asr/model/model.int8.onnx')||p===n('/opt/radar-asr/model/tokens.txt'),pathEnv:''});
- assert.equal(r6.model,n('/opt/radar-asr/model')); // 显式目录无效时继续找可用兜底
+ assert.equal(r6.model,'/opt/radar-asr/model'); // 显式目录无效时继续找可用兜底（该候选为字面量，不随平台改分隔符）
  // 5) 显式 env 指到不存在的路径：不回落到系统二进制，直接报错并点出 env 名（避免误用别的版本）
  const r7=resolveExtractPaths({env:{RADAR_FFMPEG:'/no/such/ffmpeg'},home:n('/home/u'),platform:'darwin',exists:p=>p===n('/usr/bin/ffmpeg'),pathEnv:''});
  assert.equal(r7.ffmpeg,null);
