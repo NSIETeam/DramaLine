@@ -605,9 +605,11 @@ let commentSignerPromise=null;
 export async function loadCommentSigner(){
  if(commentSignerPromise)return commentSignerPromise;
  commentSignerPromise=(async()=>{
-  let src;
-  try{src=await readFile(COMMENT_SIGNER_PATH,'utf8')}
+  let raw;
+  try{raw=await readFile(COMMENT_SIGNER_PATH,'utf8')}
   catch{throw Error('评论组件不可用')}
+  // Windows 检出可能把换行转为 CRLF；签名器只关心源码结构，匹配/编译前统一成 LF（不改磁盘文件）。
+  const src=raw.replace(/\r\n/g,'\n').replace(/\r/g,'\n');
   const returnMark='  return globalThis.__hongguoLocalSign;\n})();';
   const exportMark='module.exports = { sign };';
   if(!src.includes(returnMark)||!src.includes(exportMark))throw Error('评论组件版本不兼容');
