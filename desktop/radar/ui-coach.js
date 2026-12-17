@@ -86,6 +86,20 @@
     if (!Number.isFinite(n) || n < 1) return 70;
     return Math.min(500, Math.max(1, Math.trunc(n)));
   }
+  function originOfValue(raw) {
+    try { return new URL(String(raw || '')).origin; } catch (_) { return ''; }
+  }
+  function normalizeOriginInput(raw) {
+    var v = String(raw || '').trim();
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = 'http://' + v;
+    try {
+      var u = new URL(v);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      return u.origin;
+    } catch (_) {
+      return '';
+    }
+  }
 
   // ---------- 样式 ----------
   function injectStyle() {
@@ -184,7 +198,7 @@
     var keyInput = el('input');
     keyInput.id = 'coachApiKey';
     keyInput.type = 'password';
-    keyInput.placeholder = '留空表示保留已有 Key';
+    keyInput.placeholder = '留空表示保留已有 Key（换接口地址需重填）';
     keyInput.autocomplete = 'new-password';
     keyInput.spellcheck = false;
     keyInput.style.width = '220px';
@@ -212,6 +226,7 @@
     mmsg.setAttribute('role', 'status');
     modelCard.append(mmsg);
     modelCard.append(el('small', '读取顺序：运行时配置优先，其次环境变量 RADAR_MODEL_BASE_URL / RADAR_MODEL_API_KEY / RADAR_MODEL_NAME；缺省 https://api.deepseek.com/v1 · deepseek-chat。API Key 不回显，只显示是否已配置与末 4 位；「清除已存 Key」只清除运行时保存值，若环境变量仍提供 Key 则继续生效。', 'hint'));
+    modelCard.append(el('small', '模型安全口径：更换接口地址（协议、主机或端口任一变化）后必须重新填写 API Key，已存旧 Key 不会发往新地址，否则保存会被拒绝；在线版仅允许 https:// 公网地址（拒绝 localhost/内网/回环/链路本地与云元数据），本机版可用 http://localhost、127.0.0.1 或内网地址跑本地模型（如 Ollama），http 仅建议本机/内网使用、Key 会明文传输；169.254.169.254、metadata.google.internal 等云元数据地址/主机名始终拒绝。', 'hint'));
     root.append(modelCard);
 
     // 检查工作区
@@ -264,7 +279,8 @@
     bandLabel.append(bandSel);
     wgrid.append(stageLabel, targetLabel, bandLabel);
     workCard.append(wgrid);
-    workCard.append(el('small', '字数按中文汉字计（不含空白、标点、场头）。集纲固定按每集 ≥100 字检查；正文/审稿按所选口径；阶段选「自动」时，识别为集纲按 ≥100 字、识别为正文/审稿按所选口径。', 'hint'));
+    workCard.append(el('small', '字数口径（与「剧本检查」同一算法）：「检查」与「检查并纠正」统一按「第N集」分集（无「第N集」时按场头「场 X-Y」的 X 归集）；每集字数 = 对白 + 动作/叙述 + 集内正文的可见汉字（CJK），不含标点、空白、场头、集标题行、说话人前缀与【对白】/【动作】等标记本身；「第N集：正文」冒号后的集纲内容计入，「第1集 标题」这类纯标题行不计。集纲固定按每集 ≥100 字检查；正文/审稿按所选口径；阶段选「自动」时，识别为集纲按 ≥100 字、识别为正文/审稿按所选口径。', 'hint'));
+    workCard.append(el('small', '书面腔分两张不重叠词表：「检查词表（仅提示，不自动改）」只见、不禁、缓缓、深吸一口气、眼中闪过、嘴角勾起、心中暗道、话音刚落、空气中弥漫（只进问题清单，不改稿）；「自动替换词表（可自动改口语）」进行、使得、然而、因此、此时、随后、立即、十分、非常、是否、为何、尚未、随即、顿时（自动纠正只处理这 14 词）。', 'hint'));
 
     var bannedInput = el('input', null, 'grow');
     bannedInput.id = 'coachBanned';
@@ -307,6 +323,7 @@
     copyBtn.disabled = true;
     wbtns.append(runBtn, fixBtn, aiBtn, applyBtn, copyBtn);
     workCard.append(wbtns);
+    workCard.append(el('small', '「检查」只列问题清单，不改稿、不展示纠正稿；「检查并纠正」额外展示自动纠正差异与可编辑纠正稿（需点「应用纠正」才写回稿件框），并报告自动纠正处数。', 'hint'));
 
     var checkMsg = el('p', '', 'notice');
     checkMsg.id = 'coachCheckMsg';
@@ -462,7 +479,7 @@
     if (document.activeElement !== baseInput) baseInput.value = cfg.baseUrl || '';
     if (document.activeElement !== modelInput) modelInput.value = cfg.model || '';
     keyInput.value = '';
-    keyInput.placeholder = cfg.hasKey ? '已配置，留空表示保留原 Key' : '未配置，填写 API Key';
+    keyInput.placeholder = cfg.hasKey ? '已配置，留空表示保留原 Key（换接口地址需重填）' : '未配置，填写 API Key';
   }
 
   async function loadModel(announce) {
@@ -511,6 +528,16 @@
       setMsg('coachModelMsg', '请填写模型名称（如 deepseek-chat / qwen-plus）。', 'error');
       modelInput.focus();
       return;
+    }
+    // 客户端先拦一道：换 origin 且未重填 Key 时直接提示（服务端仍会强制校验）
+    if (!apiKey && modelState && modelState.hasKey) {
+      var oldOrigin = originOfValue(modelState.baseUrl);
+      var newOrigin = normalizeOriginInput(baseUrl);
+      if (oldOrigin && newOrigin && oldOrigin !== newOrigin) {
+        setMsg('coachModelMsg', '更换模型接口地址时请重新填写 API Key，避免把已存 Key 发往新地址（如只想清空旧 Key，请点「清除已存 Key」）。', 'error');
+        keyInput.focus();
+        return;
+      }
     }
     var payload = {baseUrl: baseUrl, model: model};
     if (apiKey) payload.apiKey = apiKey;
@@ -590,7 +617,7 @@
     if (c) c.disabled = !enabled;
   }
 
-  function renderStats(res) {
+  function renderStats(res, mode) {
     var box = byId('coachStats');
     if (!box) return;
     box.replaceChildren();
@@ -612,7 +639,7 @@
     if (st.dialogueChars) add('对白字数', fmtNum(st.dialogueChars));
     if (st.actionChars) add('动作字数', fmtNum(st.actionChars));
     if (st.estimatedSeconds) add('估算时长(秒)', fmtNum(st.estimatedSeconds));
-    add('自动纠正', res.changes ? res.changes.length : 0);
+    if (mode !== 'check') add('自动纠正', res.changes ? res.changes.length : 0);
 
     var eps = Array.isArray(st.episodes) ? st.episodes : [];
     var epsHost = byId('coachEpisodes');
@@ -741,31 +768,45 @@
     if (c) c.hidden = !visible;
   }
 
-  function renderResult(res) {
+  function renderResult(res, mode) {
     lastResult = res;
-    renderStats(res);
+    var fixMode = mode === 'fix';
+    renderStats(res, mode);
     renderIssues(res);
-    renderChanges(res);
     renderGuide(res);
     showCard('coachIssuesCard', true);
-    showCard('coachChangesCard', true);
     showCard('coachGuideCard', true);
 
     var correctedArea = byId('coachCorrected');
     var note = byId('coachCorrectedNote');
-    if (correctedArea) correctedArea.value = res.corrected == null ? '' : String(res.corrected);
-    if (note) {
-      var changes = res.changes || [];
-      if (res.stage === 'plan' || res.stage === 'outline') {
-        note.textContent = '策划/集纲阶段不做自动改写：此处为原文副本，可手动修订后「应用纠正」写回稿件框，或使用「AI 审阅改写」。';
-      } else if (changes.length) {
-        note.textContent = '已自动纠正 ' + changes.length + ' 处。请对照上方差异人工复核；可在下方直接编辑，再点「应用纠正」写回稿件框或「复制纠正稿」。';
-      } else {
-        note.textContent = '未发现可自动纠正项；下方为原文副本，可直接编辑后应用或复制。';
+    if (fixMode) {
+      renderChanges(res);
+      showCard('coachChangesCard', true);
+      if (correctedArea) correctedArea.value = res.corrected == null ? '' : String(res.corrected);
+      if (note) {
+        var changes = res.changes || [];
+        if (res.stage === 'plan' || res.stage === 'outline') {
+          note.textContent = '策划/集纲阶段不做自动改写：此处为原文副本，可手动修订后「应用纠正」写回稿件框，或使用「AI 审阅改写」。';
+        } else if (changes.length) {
+          note.textContent = '已自动纠正 ' + changes.length + ' 处。请对照上方差异人工复核；可在下方直接编辑，再点「应用纠正」写回稿件框或「复制纠正稿」。';
+        } else {
+          note.textContent = '未发现可自动纠正项；下方为原文副本，可直接编辑后应用或复制。';
+        }
       }
+      showCard('coachCorrectedCard', true);
+      enableApplyCopy(true);
+    } else {
+      // 「检查」模式：只显示问题清单（+ 阶段提示/人工清单）；不展示 changes、纠正稿，也不启用「应用/复制纠正」。
+      var changesBox = byId('coachChanges');
+      var changesCount = byId('coachChangesCount');
+      if (changesBox) changesBox.replaceChildren();
+      if (changesCount) changesCount.textContent = '0 处';
+      if (correctedArea) correctedArea.value = '';
+      if (note) note.textContent = '';
+      showCard('coachChangesCard', false);
+      showCard('coachCorrectedCard', false);
+      enableApplyCopy(false);
     }
-    showCard('coachCorrectedCard', true);
-    enableApplyCopy(true);
   }
 
   // ---------- 检查 / 纠正 / AI ----------
@@ -795,10 +836,15 @@
       var res = await postJson('coach', payload);
       lastResult = res;
       lastText = text;
-      renderResult(res);
+      renderResult(res, mode);
       var autoCount = res.changes ? res.changes.length : 0;
-      var msgText = '检查完成：阶段「' + (STAGE_LABEL[res.stage] || res.stage) + '」 · 阻断 ' + (res.stats.blocking || 0) + ' · 提醒 ' + (res.stats.warning || 0) + ' · 提示 ' + (res.stats.info || 0) + ' · 自动纠正 ' + autoCount + ' 处';
-      if (mode === 'fix') msgText += '；已显示纠正稿，请核对后应用。';
+      var baseMsg = '检查完成：阶段「' + (STAGE_LABEL[res.stage] || res.stage) + '」 · 阻断 ' + (res.stats.blocking || 0) + ' · 提醒 ' + (res.stats.warning || 0) + ' · 提示 ' + (res.stats.info || 0);
+      var msgText;
+      if (mode === 'fix') {
+        msgText = baseMsg + ' · 自动纠正 ' + autoCount + ' 处；已显示纠正稿，请核对后应用。';
+      } else {
+        msgText = baseMsg + '；本次只列问题清单，未自动纠正、未改动稿件；要查看并应用纠正稿请点「检查并纠正」。';
+      }
       setMsg('coachCheckMsg', msgText, res.ok ? 'ok' : 'error');
       var target = byId(mode === 'fix' ? 'coachCorrectedCard' : 'coachIssuesCard');
       if (target && target.scrollIntoView) target.scrollIntoView({behavior: 'smooth', block: 'start'});

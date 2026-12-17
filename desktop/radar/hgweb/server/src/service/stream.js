@@ -257,17 +257,38 @@ class Paths3 {
 }
 
 /**
+ * 本地兜底：vid 只允许 1–30 位数字（红果分集 id 实际上为 19 位数字）。
+ *
+ * 安全背景：上层调用方（研究台 `theater.mjs`）已对 vid 做白名单校验；但本文件
+ * 是随包第三方代码，也允许被直接调用/自检。缓存路径由 vid 拼入文件名，若放任
+ * `../`、绝对路径或路径分隔符，就会越过 stream-cache 读取/改写任意
+ * `*_best*.mp4` 文件（CWE-22）。这里在路径计算处再做一次数字校验，并校验
+ * resolve 结果仍在 cacheDir 内，作为纵深防御；不改变正常 vid 的缓存文件名。
+ */
+const SAFE_VID_RE = /^\d{1,30}$/;
+
+/**
  * 计算某集指定清晰度的缓存路径。
  *
  * 注意 play 路径：offlineDecrypt 末尾会减壳出「基名.play.mp4」（并删掉 raw），
  * 而基名不含.raw 段，所以加密内容最终落盘的是 <vid>_<q>.play.mp4。
  * 三个变体都必须参与命中判定，否则加密集永远命中不了缓存。
+ *
+ * @throws {Error} vid 不是纯数字，或解析后的路径不在缓存目录内（分集编号无效）
  */
 function cachePaths(vid, quality) {
+  const vidStr = (vid === null || vid === undefined) ? '' : String(vid).trim();
+  if (!SAFE_VID_RE.test(vidStr)) throw new Error('分集编号无效');
   const q = (quality === null || quality === undefined) ? '' : String(quality);
   let safeQ = q.replace(/[^\w]/g, '');
   if (safeQ === '') safeQ = 'best';
-  const base = path.join(cacheDir(), vid + '_' + safeQ);
+  const dir = cacheDir();
+  const base = path.resolve(dir, vidStr + '_' + safeQ);
+  // 双保险：即使以后放宽 vid 白名单，也不允许解析结果逃出缓存目录。
+  const rel = path.relative(path.resolve(dir), base);
+  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel) || rel.indexOf(path.sep) !== -1) {
+    throw new Error('分集编号无效');
+  }
   return new Paths3(base + '.mp4', base + '.play.mp4', base + '.raw.mp4');
 }
 

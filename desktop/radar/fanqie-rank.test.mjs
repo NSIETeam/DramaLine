@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createFanqieRank, parseRankState, decodePua} from './fanqie-rank.mjs';
+import {readFileSync} from 'node:fs';
+import {createFanqieRank, parseRankState, decodePua, extractTagInfo, extractTags} from './fanqie-rank.mjs';
 
 // Verified PUA glyphs from public-font.json: e52e->0, e42d->1, e403->3, e470->5,
 // e515->西, e54b->方, e516->风, e40c->世, e51c->情, e48d->女.
@@ -46,12 +47,15 @@ function rankStateHtml({books = [apiBook()], total = 100, male = [{id: '1141', n
   return `<!doctype html><html><body><div id="root"></div><script>window.__INITIAL_STATE__=${state};</script></body></html>`;
 }
 
-function bookHtml({id = BOOK_ID, title = '备用联系人', author = '绒绒冬眠期', category = '豪门总裁', readCount = 163964, chapters = []} = {}) {
+function bookHtml({id = BOOK_ID, title = '备用联系人', author = '绒绒冬眠期', category = '豪门总裁', readCount = 163964, chapters = [], abstract, bareUndefined = false} = {}) {
   const page = {
     bookId: id, bookName: title, author, categoryV2: JSON.stringify([{MainCategory: true, Name: category}]),
     readCount, chapterListWithVolume: [chapters],
   };
-  return `<script>window.__INITIAL_STATE__ = ${JSON.stringify({page})};</script>`;
+  if (abstract !== undefined) page.abstract = abstract;
+  let state = JSON.stringify({page});
+  if (bareUndefined) state = state.replace('"readCount":', '"description":undefined,"readCount":');
+  return `<script>window.__INITIAL_STATE__ = ${state};</script>`;
 }
 
 function chapterHtml({itemId, visible, content = visible, overrides = {}}) {
@@ -99,6 +103,52 @@ test('decodePua decodes verified glyphs and counts unknown glyphs without invent
   assert.deepEqual(decodePua(null), {text: '', unknown: 0, unknownChars: []});
 });
 
+test('extractTags: scans all bracket blocks, splits lists, drops author notes, keeps CP out of tags', () => {
+  // 报告样例：首括号是评分/作者话，后续标签不再漏提。
+  assert.deepEqual(extractTagInfo('【评分刚出，会慢慢涨哦～】\n【双洁+豪门甜宠+追妻火葬场】\n正文'), {tags: ['双洁', '豪门甜宠', '追妻火葬场'], cpNote: ''});
+  // 前导 (…) 作者话之后的括号块也能扫到；括号内作者注被过滤，短标签保留。
+  assert.deepEqual(extractTagInfo('(评分刚出，会涨)【成长系病娇（轻度的不伤害男主)】+【多女主】+【救赎】+【修罗场】\n正文'), {tags: ['成长系病娇', '多女主', '救赎', '修罗场'], cpNote: ''});
+  // 报告样例：x 连接的短题材链拆成独立标签，不再因单段 >14 被丢弃。
+  assert.deepEqual(extractTagInfo('【强取豪夺x追妻火葬场x暧昧拉扯】\n正文'), {tags: ['强取豪夺', '追妻火葬场', '暧昧拉扯'], cpNote: ''});
+  // 报告样例：两段 CP 组合只进 cpNote，不当作题材标签。
+  assert.deepEqual(extractTagInfo('【港圈冷欲权贵x卑微坚韧养女】\n正文'), {tags: [], cpNote: '港圈冷欲权贵×卑微坚韧养女'});
+  assert.deepEqual(extractTagInfo('【作精大小姐×缄默症高岭之花】\n正文'), {tags: [], cpNote: '作精大小姐×缄默症高岭之花'});
+  assert.deepEqual(extractTagInfo('【香软老实小寡妇&傲慢腹黑男大】\n正文'), {tags: [], cpNote: '香软老实小寡妇×傲慢腹黑男大'});
+  // 混在标签组里的 CP/身高差整体进 cpNote，其余标签照提。
+  assert.deepEqual(extractTagInfo('【双洁+身高差163vs191+甜宠】\n正文'), {tags: ['双洁', '甜宠'], cpNote: '身高差163×191'});
+  assert.deepEqual(extractTagInfo('【正（闷）经（骚）男主＋微病娇软萌女主】\n正文'), {tags: [], cpNote: '正（闷）经（骚）男主×微病娇软萌女主'});
+  assert.deepEqual(extractTagInfo('【破镜重圆×1V1双洁×不要脸追妻】\n正文'), {tags: ['破镜重圆', '1V1双洁', '不要脸追妻'], cpNote: ''});
+  // 作者话/评分/求票/书友群/完结/万字等括号块过滤掉；带逗号的作者注不拆成标签。
+  assert.deepEqual(extractTagInfo('【欢迎投资，评分正在火速上涨中！】\n【非传统爽文，多女，搞事业】\n正文'), {tags: [], cpNote: ''});
+  assert.deepEqual(extractTagInfo('【连载中+求月票+书友群：123456】\n正文'), {tags: [], cpNote: ''});
+  // 含作者话的标签组按段过滤，保留其余真标签。
+  assert.deepEqual(extractTagInfo('【评分刚出+病娇+修罗场+爽文多女主+疯狂后悔追夫火葬场】\n正文'), {tags: ['病娇', '修罗场', '爽文多女主', '疯狂后悔追夫火葬场'], cpNote: ''});
+  assert.deepEqual(extractTagInfo('【闷骚糙汉+甜妻+已完结】\n正文'), {tags: ['闷骚糙汉', '甜妻'], cpNote: ''});
+  // 多括号块、去重、每本上限 8；tags 始终是字符串数组。
+  assert.deepEqual(extractTags('【双洁+甜宠】+【双洁+追妻火葬场】'), ['双洁', '甜宠', '追妻火葬场']);
+  assert.deepEqual(extractTags('【一+二+三+四+五+六+七+八+九+十】'), ['一', '二', '三', '四', '五', '六', '七', '八']);
+  // 正文里的单块强调（如【心仪榜】）不是标签；出现位置靠后的单块也不收。
+  const bodyNote = '老实本分实习生VS顶级魅魔总裁老板\n1v1双洁 | 六岁年龄差\n男主：蓄意已久，步步为营，引导型恋人。\n女主：美而自知，低调本分，事业脑，清醒，灵魂自由。\n【开篇是双向起意，情感拉扯，不牵涉不正确价值观引导，不喜勿喷，鞠躬鞠躬。】\n\n-\n姜晚是个老实本分的实习生，她的总裁老板是顶级魅魔。\n身边同事说，霍衍是京市女人【心仪榜】TOP1。\n姜晚也不例外。';
+  assert.deepEqual(extractTags(bodyNote), []);
+  // 经过榜单解析：tags/cpNote/tagsSource 不影响 readCount 与 unknownGlyphs。
+  const parsed = parseRankState(rankStateHtml({books: [apiBook({abstract: '【港圈冷欲权贵x卑微坚韧养女】\n【双洁+甜宠】\n正文', read_count: '88', readCount: '0', currentPos: 1})]}));
+  assert.deepEqual(parsed.books[0].tags, ['双洁', '甜宠']);
+  assert.equal(parsed.books[0].cpNote, '港圈冷欲权贵×卑微坚韧养女');
+  assert.equal(parsed.books[0].tagsSource, 'abstract');
+  assert.equal(parsed.books[0].readCount, 88);
+  assert.equal(parsed.unknownGlyphs, 0);
+});
+
+test('UI 标注：列表/详情标注简介标签来源与 CP 说明，阅读口径与 100 名限制一致', () => {
+  const ui = readFileSync(new URL('./ui-fanqie.js', import.meta.url), 'utf8');
+  assert.ok(ui.includes('简介标签（自动提取，非官网）'));
+  assert.ok(ui.includes('CP / 角色组合（简介）：'));
+  assert.ok(ui.includes('简介启发式标签（自动提取，非官网，可能不全或误提）'));
+  assert.ok(ui.includes('标签与 CP 说明由简介文本启发式提取（自动提取，非官网标签）'));
+  assert.ok(ui.includes('本工具最多展示前 100 名'));
+  assert.ok(ui.includes('图文混排、字体变更或未通过校验的章节会失败关闭'));
+});
+
 test('parseRankState parses SSR state, tolerates undefined, decodes PUA and extracts tags', () => {
   const html = rankStateHtml({books: [
     apiBook(),
@@ -119,7 +169,7 @@ test('parseRankState parses SSR state, tolerates undefined, decodes PUA and extr
   const [first, second] = parsed.books;
   assert.deepEqual(first, {
     rank: 1, id: '7700000000000000001', name: '综影视：01', author: '作者3',
-    abstract: '【0+1+甜宠】\n正文', tags: ['0', '1', '甜宠'],
+    abstract: '【0+1+甜宠】\n正文', tags: ['0', '1', '甜宠'], tagsSource: 'abstract',
     readCount: 158627, wordNumber: 174359, cover: 'https://example.com/cover.jpg', lastChapterTitle: '第5章 尾声',
   });
   assert.equal(second.rank, 2);
@@ -221,6 +271,9 @@ test('list: uses the site rank API with offset/limit, maps fields and decodes gl
   assert.equal(sent.pages, 3);
   assert.equal(sent.total, 5);
   assert.equal(sent.source, 'api');
+  assert.equal(sent.tagsSource, 'abstract');
+  assert.equal(sent.tagsNote, '简介启发式，非官网标签');
+  assert.equal(sent.books[0].tagsSource, 'abstract');
   assert.equal(sent.unknownGlyphs, 2);
   assert.deepEqual(sent.books.map(b => b.rank), [3, 4]);
   assert.equal(sent.books[0].name, `书3：${UNKNOWN}`);
@@ -337,6 +390,7 @@ test('book: maps getBookMeta into n-based chapter list; invalid id and offline f
       {n: 0, itemId: '7000000000000000011', title: '第1章 她叫池茉，是关奕舟的女朋友', locked: false},
       {n: 1, itemId: '7000000000000000012', title: '第2章 我们不也算朋友吗', locked: true},
     ],
+    tags: [], tagsSource: 'abstract', tagsNote: '简介启发式，非官网标签',
   });
   assert.equal(fetchMock.mock.callCount(), 0);
 
@@ -367,8 +421,43 @@ test('book: maps getBookMeta into n-based chapter list; invalid id and offline f
     {n: 0, itemId: '7000000000000000011', title: '第1章 她叫池茉，是关奕舟的女朋友', locked: false},
     {n: 1, itemId: '7000000000000000012', title: '第2章 我们不也算朋友吗', locked: true},
   ]);
+  assert.deepEqual(fetched.sent.tags, []);
+  assert.equal(fetched.sent.tagsSource, 'abstract');
+  assert.equal(fetched.sent.tagsNote, '简介启发式，非官网标签');
   assert.equal(pageMock.mock.callCount(), 1);
   assert.equal(fresh.store.get('fqMeta', `book:${BOOK_ID}`).meta.title, '备用联系人');
+});
+
+// 真实失败样例（女频 宫斗宅斗 新书榜 第3名）：书页 state 含裸 undefined（"description":undefined）。
+test('book: 书页含裸 undefined 时仍返回目录/详情，并由简介启发式给出标签与 cpNote', async t => {
+  const id = '7613718162839718937';
+  const abstract = '【疯批阴湿反派×娇软小怂包】\n【穿书+1V1甜宠+上位者为爱当狗+强性张力占有欲】\n【苏软（江鹿伊）x晏沉】\n江鹿伊穿成了三集必死的恶毒女配苏软。';
+  const pageMock = mockFetch(t, [['fanqienovel.com/page/' + id, async () => new Response(bookHtml({
+    id, title: '不是疯批反派吗？怎么红眼要抱抱', author: '赵小爻', category: '宫斗宅斗', readCount: 296169,
+    bareUndefined: true, abstract,
+    chapters: [chapter('7613718363860107801', 1, '第1章 真穿书了？！'), chapter('7613718363860107802', 2, '第2章 锁章', true)],
+  }), {status: 200})]]);
+  const {call, store} = makeHandler();
+  const result = await call('/api/fanqieRank/book', {id});
+  assert.equal(result.failed, null);
+  assert.equal(result.sent.title, '不是疯批反派吗？怎么红眼要抱抱');
+  assert.equal(result.sent.category, '宫斗宅斗');
+  assert.equal(result.sent.value, 296169);
+  assert.deepEqual(result.sent.chapters, [
+    {n: 0, itemId: '7613718363860107801', title: '第1章 真穿书了？！', locked: false},
+    {n: 1, itemId: '7613718363860107802', title: '第2章 锁章', locked: true},
+  ]);
+  assert.deepEqual(result.sent.tags, ['穿书', '1V1甜宠', '上位者为爱当狗', '强性张力占有欲']);
+  assert.equal(result.sent.cpNote, '疯批阴湿反派×娇软小怂包；苏软×晏沉');
+  assert.equal(result.sent.tagsSource, 'abstract');
+  assert.equal(result.sent.tagsNote, '简介启发式，非官网标签');
+  assert.equal(pageMock.mock.callCount(), 1);
+  // 缓存命中也应能从缓存的 meta.abstract 重新得到同样标签，且不发起网络请求。
+  const again = await call('/api/fanqieRank/book', {id});
+  assert.deepEqual(again.sent.tags, result.sent.tags);
+  assert.equal(again.sent.cpNote, result.sent.cpNote);
+  assert.equal(pageMock.mock.callCount(), 1);
+  assert.equal(store.get('fqMeta', `book:${id}`).meta.title, '不是疯批反派吗？怎么红眼要抱抱');
 });
 
 // ---- chapter -----------------------------------------------------------------

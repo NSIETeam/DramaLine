@@ -6,27 +6,56 @@
 //    复制到可写数据目录 <dir>/hgweb-app/（版本一致则复用），从副本 spawn 子进程。
 //  - 子进程端口用临时空闲端口；启动后 GET /api-key 取本地链路密钥；退出自动清理并重启一次。
 //  - 所有 hgweb 请求都走 127.0.0.1 + x-api-key，不暴露到外网。
+//  - 安全白名单：进入 hgweb 的 vid/series_id/episode_id 必须 8–30 位纯数字，ep 1–4 位数字，
+//    page 仅 1–2，task/job id 仅 [A-Za-z0-9_-]{1,64}；不合法先返回中文 400，不触达 hgweb 或文件。
+//    可写副本排除运行期文件，apikeys.json 收紧 0600、hgweb-app/config 等目录 0700。
+//  - 可播性：/video_url 仅作可选预检（有超时/失败静默回退）；BVC2-only 不设 <video>.src 并给明确提示，
+//    编码/清晰度可得时才在 UI 标注；播放失败优先展示上游 detail/BVC2 文案，否则给 HEVC/BVC2 兼容性提示。
 //  - handle() 自行发响应，返回 true 表示已处理；非 /api/theater/* 路径返回 false。
-//  - 报告构建、任务归一化、弹幕采集、范围规划等都是可单测的纯函数（见 theater.test.mjs）。
+//  - 报告构建、任务归一化、弹幕采集、范围规划、可播性/失败文案等都是可单测的纯函数（见 theater.test.mjs）。
+//  - 剧集评论列表（GET /api/theater/comments）直连红果公开匿名评论接口（group_type=1 /
+//    comment_type=2，按“剧集/作品条目”聚合，不是分集弹幕）。签名复用随包 hgweb 的
+//    hgweb/server/src/core/thl-sign.js（该文件头部标注 GPL-3.0-only，其余 MIT）；本模块
+//    不修改该文件，只在内存中补挂它内部已存在的 buildAccountRequest 导出，未改动算法与常量。
 
 import http from 'node:http';
 import net from 'node:net';
+import Module from 'node:module';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {cp, mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {chmod, cp, mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import {join, resolve, dirname, sep} from 'node:path';
+import {join, resolve, dirname, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {extractLive, resolveExtractPaths} from './extract.mjs';
 
 const HERE=dirname(fileURLToPath(import.meta.url));
 const BUNDLED_HGWEB=join(HERE,'hgweb');
 // 包内 hgweb 内容变更时递增；与 package.json 的 version 一起决定是否复用 <dir>/hgweb-app。
-const BUNDLE_REV='1';
+// rev 2：hgweb 增加 stream 缓存路径兜底、/video_url BVC2/错误映射、keystore 0600、download files；
+// 递增后旧数据目录的 hgweb-app 会被重新复制，确保安全补丁覆盖旧副本。
+const BUNDLE_REV='2';
 const HGWEB_FALLBACK_VERSION='1.4.2';
 const DANMAKU_TTL_MS=10*60*1000;
 const DANMAKU_MAX_PAGES=4;
 const DANMAKU_MAX_ITEMS=360;
+// 评论列表：只读公开匿名可见的前 2 页 / 最多 100 条；缓存 10 分钟。
+const COMMENT_TTL_MS=10*60*1000;
+const COMMENT_MAX_PAGES=2;
+const COMMENT_MAX_ITEMS=100;
+const COMMENT_PAGE_SIZE=50;
+const COMMENT_TIMEOUT_MS=15000;
+const COMMENT_SIGNER_PATH=join(BUNDLED_HGWEB,'server','src','core','thl-sign.js');
+// 所有进入 hgweb 的 ID 参数白名单（在任何 spawn/文件/网络动作之前校验）：
+//  - 分集 vid / 剧集 series_id / 评论 episode_id：8–30 位纯数字（真实 id 为 19 位）；
+//  - 分集序号 ep：1–4 位数字；
+//  - 评论页码 page：1–2；
+//  - 下载任务 id：1–64 位字母/数字/下划线/连字符（本地任务格式 dl_<base36>_<n>）。
+// 这样 hgweb 的缓存路径（<vid>_<quality>.mp4）与评论签名 URL 不会被路径/参数注入污染。
+const ID_RE=/^\d{8,30}$/;
+const EP_RE=/^\d{1,4}$/;
+const PAGE_RE=/^\d{1,2}$/;
+const TASK_ID_RE=/^[A-Za-z0-9_-]{1,64}$/;
 const PARSE_DEFAULT_EPISODES=3;
 const PARSE_MAX_EPISODES=5;
 const DOWNLOAD_TIMEOUT_MS=15*60*1000;
@@ -46,6 +75,86 @@ function formatCount(n){
  if(Math.abs(v)>=1e8)return +(v/1e8).toFixed(2)+'亿';
  if(Math.abs(v)>=1e4)return +(v/1e4).toFixed(2)+'万';
  return String(Math.round(v));
+}
+
+// ==================== 可播性 / 编码提示（纯函数，UI 文案同源） ====================
+//
+// 背景：红果片源多为 HEVC/H.265（hgweb 的 codec 字段可能为 hevc/bytevc1 等），
+// 浏览器兼容性因系统与版本而异；ByteVC2（H.266/VVC）浏览器无法直接解码，
+// 只能下载后本地播放。`/api/theater/video_url` 只作可选预检（上游直链不稳定），
+// 预检结果只用于「更准确提示」，不阻塞 /stream 播放。
+
+/** ByteVC2-only 的明确提示（UI 播放器区域显示；保留『下载本集』字样）。 */
+export const BVC2_PLAYBACK_NOTICE='本集仅提供 ByteVC2（H.266/VVC）片源，浏览器无法直接解码；请点『下载本集』后使用本地播放器';
+/** 播放器旁固定提示：说明 HEVC 兼容性差异与 BVC2 只能下载播放，不承诺一定能播。 */
+export const PLAYBACK_HINT_TEXT='片源多为 HEVC/H.265，浏览器兼容性因系统与版本而异（Mac/Safari 通常可直解）；ByteVC2（H.266/VVC）仅能下载后用支持 VVC 的本地播放器播放，页面不保证一定能播。';
+/** 播放失败且无上游 detail 时的补充说明（通用提示必须包含的兼容性结论）。 */
+export const PLAYBACK_FALLBACK_HINT='片源可能为 HEVC/H.265 或 ByteVC2 编码；Mac/Safari 通常可直解，其他浏览器可下载后本地播放。';
+
+/** codec 字段 -> 面向用户的短编码名；未知值原样返回，空值返回空串（不编造）。 */
+export function codecDisplayName(codec){
+ const raw=String(codec??'').trim();
+ if(!raw)return '';
+ const c=raw.toLowerCase();
+ if(['bytevc2','vvc','vvc1','vvi1','h266'].includes(c))return 'ByteVC2';
+ if(['hevc','h265','hvc1','hev1','bytevc1'].includes(c))return 'HEVC';
+ if(['h264','avc','avc1'].includes(c))return 'H.264';
+ return raw;
+}
+
+/**
+ * 归一化 `/api/theater/video_url` 响应，供 UI/测试判断可播性与编码标注。
+ * 只依据上游返回的 playable/codec/definition/detail；取不到就不编造。
+ * @returns {{codec:string,codecName:string,quality:string,metaText:string,playable:boolean|null,bvc2Only:boolean,detail:string,notice:string}}
+ */
+export function describeVideoSource(info){
+ const i=info&&typeof info==='object'?info:{};
+ const rawCodec=String(i.codec??'').trim();
+ const c=rawCodec.toLowerCase();
+ const rawQuality=String(i.definition??'').trim();
+ const quality=rawQuality==='?'||rawQuality==='？'?'':rawQuality;
+ const codecName=codecDisplayName(rawCodec);
+ const bvc2=(!!c&&['bytevc2','vvc','vvc1','vvi1','h266'].includes(c))||i.playable===false;
+ const playable=bvc2?false:(i.playable===true?true:null);
+ const detail=String(i.detail??'').trim();
+ return {
+  codec:rawCodec,
+  codecName,
+  quality,
+  metaText:[codecName,quality].filter(Boolean).join(' '),
+  playable,
+  bvc2Only:bvc2,
+  detail,
+  notice:bvc2?BVC2_PLAYBACK_NOTICE:'',
+ };
+}
+
+/** `/video_url` 的响应是否可用于预检：有 url，或明确给出 BVC2-only 结论（即使没有 url）。 */
+export function videoUrlUsable(data){
+ if(!data||typeof data!=='object')return false;
+ if(data.url)return true;
+ const c=String(data.codec??'').trim().toLowerCase();
+ return data.playable===false||['bytevc2','vvc','vvc1','vvi1','h266'].includes(c);
+}
+
+/**
+ * 归类播放失败并生成提示（纯函数）。
+ * - 上游/接口 detail 或预检结论是 BVC2：直接给 ByteVC2-only 明确提示；
+ * - 有其它 detail：优先展示 detail，再补兼容性说明与下载/重试引导；
+ * - 无 detail：给包含 HEVC/BVC2 兼容性结论的通用提示与下载/重试引导。
+ * @param {{code?:number|null, detail?:string, precheck?:object|null}} opts
+ * @returns {{kind:'bvc2'|'detail'|'generic', message:string}}
+ */
+export function describePlaybackFailure({code=null, detail='', precheck=null}={}){
+ const src=describeVideoSource(precheck);
+ const raw=String(detail??'').trim().replace(/[。；;.\s]+$/,'');
+ const hasBvc2=src.bvc2Only||/ByteVC2|H\.266|VVC|BVC2/i.test(raw);
+ if(hasBvc2)return {kind:'bvc2',message:BVC2_PLAYBACK_NOTICE};
+ const c=Number(code);
+ const codeTxt=code!==null&&code!==undefined&&code!==''&&Number.isFinite(c)?`（错误码 ${c}）`:'';
+ const tail='可点『下载本集』后使用本地播放器打开，或重试播放。';
+ if(raw)return {kind:'detail',message:`播放失败${codeTxt}：${raw}；${PLAYBACK_FALLBACK_HINT}${tail}`};
+ return {kind:'generic',message:`播放失败${codeTxt}：片源可能暂不可用，或可能为 HEVC/H.265 或 ByteVC2 编码；Mac/Safari 通常可直解，其他浏览器可下载后本地播放。${tail}`};
 }
 
 /** 剧名 -> 下载目录名。与 hongguo-web server/src/service/download.js 的 seriesDirName 保持一致。 */
@@ -129,7 +238,13 @@ export function normalizeTask(raw){
   error:String(f?.error??'下载失败'),
   retries:Number(f?.retries)||0,
  })).filter(f=>f.index>0);
- const error=String(t.error??'')||(status==='error'?'下载失败':failed.length?`第 ${failed.map(f=>f.index).join('、')} 集下载失败`:'');
+ // 已成功落盘的分集（hgweb 1.4.2 本地补丁后返回）：UI 据此展示真实文件名「第N集.mp4」。
+ const files=(Array.isArray(t.files)?t.files:[]).map(f=>({
+  index:Number(f?.index)||0,
+  size:Math.max(0,Number(f?.size)||0),
+ })).filter(f=>f.index>0);
+ // 失败集号优先于笼统的「下载失败」：单集失败时也要带真实失败集号。
+ const error=String(t.error??'')||(failed.length?`第 ${failed.map(f=>f.index).join('、')} 集下载失败`:(status==='error'?'下载失败':''));
  return {
   id:String(t.id??''),
   seriesId:String(t.series_id??t.seriesId??''),
@@ -137,6 +252,7 @@ export function normalizeTask(raw){
   dir:String(t.dir??''),
   total,
   done,
+  files,
   failed,
   status,
   rawStatus:String(t.status??'running'),
@@ -360,10 +476,269 @@ export async function collectDanmaku({client,seriesId,episodeId,maxPages=DANMAKU
  return {items,total,pages,partial:!!partial,truncated:stopped};
 }
 
+// ==================== 剧集评论列表（公开匿名接口，纯函数 + 签名器适配） ====================
+//
+// 口径（2026-12-17 实测）：
+//  - POST https://reading.snssdk.com/novel/commentapi/comment/list/<series_id>/v1/
+//    group_id=series_id、group_type=1、comment_type=2、comment_source=1、server_channel=34。
+//    返回的是“剧集/作品条目”的评论/剧评列表（data_list[].comment），按剧集条目的
+//    common_list_info.total 计数；与分集弹幕（group_type=30）是两套数据。
+//  - group_id 换成单集 vid 时 total=0；其他 group_type/comment_type 组合返回
+//    code=103001（参数错误）。因此公开匿名接口只能取剧集级评论，不能按分集取评论，
+//    分集元数据 comment_count 与评论列表 total 不是同一口径。
+//  - 只取前 2 页 / 最多 100 条，按 id 去重；接口首页可能多返回 1 条置顶/推荐评论；
+//    分页顺序由服务端推荐游标决定，翻页偶有重复，去重后如实标注 partial。
+
+const COMMENT_ENTITIES={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ldquo:'“',rdquo:'”',lsquo:'‘',rsquo:'’',hellip:'…',mdash:'—',ndash:'–'};
+
+/**
+ * 纯函数：解码评论文本中的 HTML 实体、去掉控制字符并保留换行。
+ * 只做文本归一化，不解释/执行任何标签；展示端必须用 textContent 写入。
+ */
+export function decodeCommentText(raw,max=2000){
+ let s=String(raw??'').replace(/\r\n?/g,'\n');
+ s=s.replace(/&(#x[0-9a-fA-F]{1,6}|#\d{1,7}|[a-zA-Z]{2,10});/g,(m,body)=>{
+  try{
+   if(body[0]==='#'){
+    const cp=body[1]==='x'||body[1]==='X'?parseInt(body.slice(2),16):parseInt(body.slice(1),10);
+    if(!Number.isFinite(cp)||cp<=0||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))return m;
+    return String.fromCodePoint(cp);
+   }
+   const key=body.toLowerCase();
+   return Object.prototype.hasOwnProperty.call(COMMENT_ENTITIES,key)?COMMENT_ENTITIES[key]:m;
+  }catch{return m}
+ });
+ s=s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g,' ');
+ s=s.replace(/[ \t]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+ const chars=Array.from(s);
+ return chars.length>max?chars.slice(0,max).join('').trimEnd()+'…':s;
+}
+
+/** 纯函数：从单条评论原始数据提取 {id,text,likes,time,user?}；缺少 id/文本返回 null。 */
+export function normalizeCommentItem(raw){
+ const c=raw&&typeof raw==='object'?(raw.comment&&typeof raw.comment==='object'?raw.comment:raw):null;
+ if(!c)return null;
+ const id=String(c.comment_id??'').trim();
+ if(!id||id.length>64||!/^[A-Za-z0-9_-]+$/.test(id))return null;
+ const text=decodeCommentText(c.common?.content?.text);
+ if(!text)return null;
+ const toCount=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?Math.round(n):0};
+ const likes=toCount(c.stat?.digg_count);
+ const ts=Number(c.common?.create_timestamp);
+ const time=Number.isFinite(ts)&&ts>0?new Date(ts*1000).toISOString():'';
+ const user=flatText(c.common?.user_info?.base_info?.user_name??c.common?.user_info?.user_name??'',40);
+ const item={id,text,likes,time};
+ if(user)item.user=user;
+ return item;
+}
+
+/** 纯函数：归一化评论接口响应（data.common_list_info + data.data_list）。 */
+export function normalizeCommentPage(json){
+ const d=json&&typeof json==='object'&&json.data&&typeof json.data==='object'?json.data:{};
+ const list=Array.isArray(d.data_list)?d.data_list:[];
+ const info=d.common_list_info&&typeof d.common_list_info==='object'?d.common_list_info:{};
+ const rawTotal=Number(info.total);
+ const total=Number.isFinite(rawTotal)&&rawTotal>=0?Math.round(rawTotal):null;
+ const rawCursor=info.cursor;
+ const cursor=rawCursor==null?'':(typeof rawCursor==='string'?rawCursor:JSON.stringify(rawCursor));
+ const hasMore=info.has_more===true||Number(info.has_more)===1;
+ return {
+  items:list.map(x=>normalizeCommentItem(x?.comment??x)).filter(Boolean),
+  total,
+  hasMore,
+  cursor:cursor.length<=2048?cursor:'',
+ };
+}
+
+/**
+ * 纯函数：按页收集评论（最多 maxPages 页 / maxItems 条），按 id 去重。
+ * fetchPage({seriesId,cursor,count,page}) => {items,total,hasMore,cursor}。
+ * 返回 items 仅为所请求 page 的新增条目；loaded 为累计去重条数。
+ */
+export async function collectComments({fetchPage,seriesId,page=1,maxPages=COMMENT_MAX_PAGES,maxItems=COMMENT_MAX_ITEMS,pageSize=COMMENT_PAGE_SIZE,firstPage=null}={}){
+ if(typeof fetchPage!=='function')throw Error('评论获取器不可用');
+ const want=Math.min(Math.max(1,Math.trunc(Number(page)||1)),maxPages);
+ const seen=new Set(),collected=[];
+ let current=[],total=null,upstreamHasMore=false,cursor='',fetched=0,first=null,stopped=false;
+ for(let p=1;p<=want;p++){
+  let data;
+  if(p===1&&firstPage&&Array.isArray(firstPage.items))data=firstPage;
+  else data=await fetchPage({seriesId,cursor,count:pageSize,page:p});
+  fetched++;
+  const raw=Array.isArray(data?.items)?data.items:[];
+  const rawTotal=Number(data?.total);
+  if(Number.isFinite(rawTotal)&&rawTotal>=0)total=Math.round(rawTotal);
+  upstreamHasMore=!!data?.hasMore;
+  cursor=String(data?.cursor??'');
+  if(p===1)first={items:raw.slice(0),total,hasMore:upstreamHasMore,cursor};
+  const pageItems=[];
+  for(const it of raw){
+   const id=String(it?.id??'');
+   if(!id||seen.has(id))continue;
+   if(collected.length>=maxItems){stopped=true;break}
+   seen.add(id);collected.push(it);pageItems.push(it);
+  }
+  if(p===want)current=pageItems;
+  if(stopped||!upstreamHasMore||!cursor)break;
+ }
+ const loaded=collected.length;
+ return {
+  items:current,
+  total,
+  loaded,
+  hasMore:want<maxPages&&(upstreamHasMore||(total!==null&&total>loaded)),
+  partial:stopped||upstreamHasMore||(total!==null&&total>loaded),
+  page:want,
+  pages:fetched,
+  firstPage:first,
+  upstreamHasMore,
+  cursor,
+ };
+}
+
+/**
+ * 加载随包 hgweb 的签名器，并在内存中补挂其内部已内置的 buildAccountRequest。
+ * 磁盘上的 vendor 文件保持原样（GPL-3.0-only 区域）；不修改算法、常量或字符串表。
+ * 找不到文件或关键导出标记时抛中文错误，由路由降级为 502，不影响弹幕/播放。
+ */
+let commentSignerPromise=null;
+export async function loadCommentSigner(){
+ if(commentSignerPromise)return commentSignerPromise;
+ commentSignerPromise=(async()=>{
+  let src;
+  try{src=await readFile(COMMENT_SIGNER_PATH,'utf8')}
+  catch{throw Error('评论组件不可用')}
+  const returnMark='  return globalThis.__hongguoLocalSign;\n})();';
+  const exportMark='module.exports = { sign };';
+  if(!src.includes(returnMark)||!src.includes(exportMark))throw Error('评论组件版本不兼容');
+  // 上游 go() 返回的对象已含 buildAccountRequest，但外层只保留签名函数；这里只把它挂回该函数。
+  let patched=src.replace(returnMark,'  if(typeof HongguoApp==="object"&&HongguoApp)Object.assign(globalThis.__hongguoLocalSign,HongguoApp);\n'+returnMark);
+  patched=patched.replace(exportMark,'module.exports = { sign, portableSign };');
+  const m=new Module(COMMENT_SIGNER_PATH,null);
+  m.filename=COMMENT_SIGNER_PATH;
+  m.paths=Module._nodeModulePaths(dirname(COMMENT_SIGNER_PATH));
+  m._compile(patched,COMMENT_SIGNER_PATH);
+  const portable=m.exports?.portableSign;
+  if(typeof portable!=='function'||typeof portable.buildAccountRequest!=='function')throw Error('评论组件不可用');
+  // Ht() 在内部通过该全局取签名入口；仅在本机服务进程内设置，不暴露给页面。
+  globalThis.__hongguoLocalSign=portable;
+  return {buildAccountRequest:portable.buildAccountRequest};
+ })().catch(e=>{commentSignerPromise=null;throw e});
+ return commentSignerPromise;
+}
+
+/** 纯函数：校验签名器产出的评论请求，防止把请求发到非预期主机/路径（SSRF 兜底）。 */
+export function validateCommentRequest(req,seriesId){
+ if(!req||typeof req!=='object')throw Error('评论接口请求无效');
+ let u;
+ try{u=new URL(String(req.url??''))}catch{throw Error('评论接口地址异常')}
+ if(u.protocol!=='https:'||u.hostname!=='reading.snssdk.com')throw Error('评论接口地址异常');
+ if(u.pathname!==`/novel/commentapi/comment/list/${seriesId}/v1/`)throw Error('评论接口地址异常');
+ if(String(req.method||'GET').toUpperCase()!=='POST')throw Error('评论接口方法异常');
+ if(typeof req.body!=='string'||req.body.length>4096)throw Error('评论接口请求体异常');
+ return req;
+}
+
+/**
+ * 读取一页剧集评论（生产实现）；seriesId 是剧集/作品 id，不是分集 vid。
+ * 只读匿名公开数据，不携带账号凭证、不写任何数据。
+ */
+export async function fetchCommentPage({seriesId,cursor='',count=COMMENT_PAGE_SIZE,sort=1}={},{fetchImpl=globalThis.fetch,timeoutMs=COMMENT_TIMEOUT_MS}={}){
+ const sid=String(seriesId??'').trim();
+ if(!ID_RE.test(sid))throw Error('剧集编号无效');
+ const n=Number(count);
+ if(!Number.isInteger(n)||n<1||n>COMMENT_PAGE_SIZE)throw Error('评论分页大小无效');
+ const cur=String(cursor??'');
+ if(cur.length>2048)throw Error('评论翻页游标无效');
+ if(typeof fetchImpl!=='function')throw Error('评论组件不可用');
+ const signer=await loadCommentSigner();
+ let signed;
+ try{signed=await signer.buildAccountRequest('commentList',{bookId:sid,count:n,cursor:cur,sort:sort===0?0:1})}
+ catch(e){
+  const m=String(e?.message||'');
+  throw Error('评论接口请求失败'+(/[\u4e00-\u9fff]/.test(m)&&m.length<=30?`：${m}`:''));
+ }
+ validateCommentRequest(signed,sid);
+ let res;
+ try{
+  res=await fetchImpl(signed.url,{method:'POST',headers:{...signed.headers,lc:'101'},body:signed.body,signal:AbortSignal.timeout(timeoutMs)});
+ }catch(e){
+  const name=String(e?.name||'');
+  throw Error(name==='TimeoutError'||name==='AbortError'?'评论接口超时':'评论接口网络异常');
+ }
+ if(!res||typeof res.text!=='function')throw Error('评论接口返回异常');
+ let text;
+ try{text=await res.text()}catch{throw Error('评论接口读取失败')}
+ if(text.length>2*1024*1024)throw Error('评论接口返回过大');
+ if(res.ok===false)throw Error(`评论接口返回 HTTP ${Number(res.status)||'错误'}`);
+ let json;
+ try{json=JSON.parse(text)}catch{throw Error('评论接口返回异常')}
+ if(!json||typeof json!=='object')throw Error('评论接口返回异常');
+ const code=Number(json.code??0),base=Number(json.BaseResp?.StatusCode??0);
+ if(code!==0||base!==0)throw Error(`评论接口返回错误${Number.isFinite(code)?` code=${code}`:''}${json.message?`（${String(json.message).slice(0,30)}）`:''}`);
+ return normalizeCommentPage(json);
+}
+
 /** 随包 hgweb 副本是否可直接复用：版本号 + 包修订号都一致才复用。 */
 export function appReusable(marker,expected){
  if(!marker||typeof marker!=='object'||!expected)return false;
  return String(marker.version??'')===String(expected.version??'')&&String(marker.rev??'')===String(expected.rev??'');
+}
+
+/**
+ * 复制随包 hgweb 到可写副本时，判断相对路径是否应复制（纯函数，可单测）。
+ * 运行期文件（密钥、播放缓存、下载成品）不随源码复制，避免开发机残留被带入数据目录。
+ * @param {string} relPath 相对随包 hgweb 根的路径（POSIX 或平台分隔符均可）
+ */
+export function shouldCopyHgwebPath(relPath){
+ const rel=String(relPath??'').replace(/\\/g,'/').replace(/^\.\//,'').replace(/\/+$/,'');
+ if(!rel||rel==='.')return true;
+ if(rel==='server/config/apikeys.json')return false;
+ if(rel==='server/stream-cache'||rel.startsWith('server/stream-cache/'))return false;
+ if(rel==='server/download'||rel.startsWith('server/download/'))return false;
+ return true;
+}
+
+/** 清理可写副本里遗留的运行期缓存/下载目录（不影响 apikeys.json 与代码）；bundle 更新/旧副本复用都调用。 */
+async function cleanupHgwebRuntimeFiles(appDir){
+ for(const name of ['stream-cache','download']){
+  await rm(join(appDir,'server',name),{recursive:true,force:true}).catch(()=>{});
+ }
+}
+
+/**
+ * 把 apikeys.json 权限收紧到 0600（幂等；失败不抛，避免只读/特殊文件系统导致剧场不可用）。
+ * 参数可以是 hgweb-app 目录（自动拼 server/config/apikeys.json）或 apikeys.json 本身。
+ * @returns {Promise<boolean>} 是否已成功设置 0600
+ */
+export async function hardenKeyFile(target){
+ const raw=resolve(String(target??''));
+ const file=/apikeys\.json$/i.test(raw)?raw:join(raw,'server','config','apikeys.json');
+ try{await chmod(file,0o600);return true}catch{return false}
+}
+
+/**
+ * 收紧 hgweb 可写副本的目录与密钥文件权限：
+ *  - hgweb-app、server/config（以及传入的 hgweb-data / hgweb-downloads）→ 0700；
+ *  - hgweb-app/server/config/apikeys.json（若已存在）→ 0600。
+ * 只作用于可写数据副本，不触碰只读安装目录；权限不足/不存在时忽略，不阻断启动。
+ * 支持 `hardenDataPerms(appDir)` 或 `hardenDataPerms({appDir,dataDir,downloadDir})`。
+ */
+export async function hardenDataPerms(appOrOpts,opts={}){
+ const o=(appOrOpts&&typeof appOrOpts==='object')?appOrOpts:{appDir:appOrOpts,...opts};
+ const appDir=o.appDir?resolve(String(o.appDir)):'';
+ const out={appDir:false,configDir:false,keyFile:false,dataDir:false,downloadDir:false};
+ const dirs=[];
+ if(appDir){
+  dirs.push([appDir,'appDir'],[join(appDir,'server','config'),'configDir']);
+ }
+ if(o.dataDir)dirs.push([resolve(String(o.dataDir)),'dataDir']);
+ if(o.downloadDir)dirs.push([resolve(String(o.downloadDir)),'downloadDir']);
+ for(const [dir,key] of dirs){
+  try{await chmod(dir,0o700);out[key]=true}catch{/* 不存在/权限不足时保持原样 */}
+ }
+ if(appDir)out.keyFile=await hardenKeyFile(appDir);
+ return out;
 }
 
 /** 构造 hgweb 子进程环境变量（纯函数）：只写可写数据目录，不依赖安装目录可写。 */
@@ -394,12 +769,14 @@ export function buildHgwebSpawnSpec({node=process.execPath,appDir,port,dataDir,d
 
 /**
  * 创建红果剧场处理器。
- * @param {{s:object,dir:string}} opts s = 共享存储（storage.mjs/radar.mjs 的 store）；dir = 可写数据目录
+ * @param {{s:object,dir:string,commentFetcher?:Function}} opts s = 共享存储（storage.mjs/radar.mjs 的 store）；
+ *   dir = 可写数据目录；commentFetcher 仅用于单测注入评论分页读取器（默认走红果公开接口）。
  * @returns {{handle:Function,stop:Function}}
  */
-export function createTheater({s,dir}={}){
+export function createTheater({s,dir,commentFetcher}={}){
  if(!s||typeof s.put!=='function'||typeof s.get!=='function')throw Error('createTheater 需要共享存储 s');
  if(!dir||typeof dir!=='string')throw Error('createTheater 需要数据目录 dir');
+ if(commentFetcher!==undefined&&typeof commentFetcher!=='function')throw Error('commentFetcher 必须是函数');
  const root=resolve(dir);
  const appDir=join(root,'hgweb-app');
  const dataDir=join(root,'hgweb-data');
@@ -410,6 +787,8 @@ export function createTheater({s,dir}={}){
  let parseBusy=false;
  let dmClientPromise=null;
  const dmCache=new Map();
+ const commentCache=new Map();
+ const commentFetch=commentFetcher??(args=>fetchCommentPage(args));
 
  // ---------- 可写副本 ----------
 
@@ -423,21 +802,28 @@ export function createTheater({s,dir}={}){
    const markerPath=join(appDir,'.hgweb-bundle.json');
    let marker=null;
    try{marker=JSON.parse(await readFile(markerPath,'utf8'))}catch{}
-   if(appReusable(marker,expected)&&existsSync(main))return appDir;
+   if(appReusable(marker,expected)&&existsSync(main)){
+    // 旧副本也清理遗留运行期缓存/下载并收紧权限：已有的 apikeys.json 一律 0600，目录 0700。
+    await cleanupHgwebRuntimeFiles(appDir);
+    await hardenDataPerms({appDir,dataDir,downloadDir});
+    return appDir;
+   }
    // 兼容没有标记文件但版本一致的旧副本（仍要求核心文件齐备）。
    if(!marker&&existsSync(main)){
-    try{const pkg=JSON.parse(await readFile(join(appDir,'package.json'),'utf8'));if(appReusable({version:pkg.version,rev:BUNDLE_REV},expected)){await writeFile(markerPath,JSON.stringify({...expected,copiedAt:new Date().toISOString()},null,2)).catch(()=>{});return appDir}}catch{}
+    try{const pkg=JSON.parse(await readFile(join(appDir,'package.json'),'utf8'));if(appReusable({version:pkg.version,rev:BUNDLE_REV},expected)){await writeFile(markerPath,JSON.stringify({...expected,copiedAt:new Date().toISOString()},null,2)).catch(()=>{});await cleanupHgwebRuntimeFiles(appDir);await hardenDataPerms({appDir,dataDir,downloadDir});return appDir}}catch{}
    }
    if(!existsSync(join(BUNDLED_HGWEB,'server','src','main.js')))throw Error('未找到内置剧场后端（hgweb/server）');
-   await mkdir(root,{recursive:true});
+   await mkdir(root,{recursive:true,mode:0o700});
    const tmp=`${appDir}.tmp-${process.pid}-${Date.now().toString(36)}`;
    await rm(tmp,{recursive:true,force:true});
-   await mkdir(tmp,{recursive:true});
+   await mkdir(tmp,{recursive:true,mode:0o700});
    try{
-    for(const name of ['package.json','LICENSE','README.md']){
-     try{await cp(join(BUNDLED_HGWEB,name),join(tmp,name))}catch(e){if(name!=='README.md'&&name!=='LICENSE')throw e}
+    // 许可/说明随副本保留；NOTICE.md / LICENSE-GPL-3.0.txt 缺失时容错（兼容旧包）。
+    for(const name of ['package.json','LICENSE','README.md','NOTICE.md','LICENSE-GPL-3.0.txt']){
+     try{await cp(join(BUNDLED_HGWEB,name),join(tmp,name))}catch(e){if(name==='package.json'||name==='LICENSE')throw e}
     }
-    await cp(join(BUNDLED_HGWEB,'server'),join(tmp,'server'),{recursive:true});
+    // 不复制运行期文件：apikeys.json（密钥/管理口令/设备身份）、stream-cache、download。
+    await cp(join(BUNDLED_HGWEB,'server'),join(tmp,'server'),{recursive:true,filter:src=>shouldCopyHgwebPath(relative(BUNDLED_HGWEB,src))});
     await writeFile(join(tmp,'.hgweb-bundle.json'),JSON.stringify({...expected,copiedAt:new Date().toISOString()},null,2));
     const old=`${appDir}.old-${process.pid}`;
     await rm(old,{recursive:true,force:true});
@@ -449,6 +835,8 @@ export function createTheater({s,dir}={}){
     await rm(tmp,{recursive:true,force:true}).catch(()=>{});
     throw Error('剧场服务初始化失败：'+(e?.code==='EACCES'||e?.code==='EROFS'?'数据目录不可写':(e?.message||'复制失败')));
    }
+   await cleanupHgwebRuntimeFiles(appDir);
+   await hardenDataPerms({appDir,dataDir,downloadDir});
    return appDir;
   })().catch(e=>{appReady=null;throw e});
   return appReady;
@@ -514,7 +902,10 @@ export function createTheater({s,dir}={}){
   if(!child||!port||child.exitCode!==null)return;
   try{
    const r=await rawRequest(port,'/api-key',{timeout:3000});
-   if(r.status===200){const d=JSON.parse(r.body.toString('utf8'));if(d?.api_key)key=d.api_key}
+   if(r.status===200){
+    const d=JSON.parse(r.body.toString('utf8'));
+    if(d?.api_key){key=d.api_key;await hardenKeyFile(appDir)}
+   }
   }catch{}
  }
 
@@ -524,8 +915,10 @@ export function createTheater({s,dir}={}){
    stopping=false;
    const app=await ensureHgwebApp();
    const p=await getFreePort();
-   await mkdir(dataDir,{recursive:true});
-   await mkdir(downloadDir,{recursive:true});
+   await mkdir(dataDir,{recursive:true,mode:0o700});
+   await mkdir(downloadDir,{recursive:true,mode:0o700});
+   // hgweb-app / config / hgweb-data / hgweb-downloads 一律 0700；密钥文件后续在取 key 后再收紧。
+   await hardenDataPerms({appDir:app,dataDir,downloadDir});
    const spec=buildHgwebSpawnSpec({node:process.execPath,appDir:app,port:p,baseEnv:process.env,dataDir,downloadDir});
    let proc;
    try{proc=spawn(spec.command,spec.args,spec.options)}catch(e){throw Error('剧场服务未就绪')}
@@ -549,6 +942,8 @@ export function createTheater({s,dir}={}){
       if(d?.api_key){
        if(stopping){lastErr=Error('剧场服务已停止');break}
        key=d.api_key;proc._ready=true;
+       // hgweb 启动时已生成 apikeys.json：立即收紧到 0600（keystore 自身也按 0600 创建）。
+       await hardenKeyFile(app);
        return {port:p,key};
       }
      }
@@ -651,6 +1046,22 @@ export function createTheater({s,dir}={}){
   if(dmCache.size>120){const now=Date.now();for(const [kk,v] of dmCache){if(now-v.at>DANMAKU_TTL_MS)dmCache.delete(kk)}}
  }
 
+ // 评论缓存：按 series_id + page 缓存 10 分钟；page=2 时可复用 2 分钟内的 page=1 游标。
+ function cachedComment(key){
+  const hit=commentCache.get(key);
+  if(!hit)return null;
+  if(Date.now()-hit.at>COMMENT_TTL_MS){commentCache.delete(key);return null}
+  return hit;
+ }
+ function putCommentCache(key,entry){
+  commentCache.set(key,{...entry,at:Date.now()});
+  if(commentCache.size>200){
+   const now=Date.now();
+   for(const [k,v] of commentCache){if(now-v.at>COMMENT_TTL_MS)commentCache.delete(k)}
+   while(commentCache.size>200){const k=commentCache.keys().next().value;commentCache.delete(k)}
+  }
+ }
+
  // ---------- 请求体解析 ----------
 
  async function readJsonBody(body,req,max=32768){
@@ -677,11 +1088,32 @@ export function createTheater({s,dir}={}){
 
  // ---------- 路由实现 ----------
 
- const INT_RE=/^\d{1,24}$/;
  const strParam=(q,k,max=200)=>String(q?.get?.(k)??'').trim().slice(0,max);
+ // 需要整段参与白名单正则的 ID：截到 128 字符仅用于限制超长输入，不做“截断后再通过”的放行
+ //（合法 ID ≤64，超长值截断后仍超长→必然校验失败）。
+ const rawParam=(q,k)=>String(q?.get?.(k)??'').trim().slice(0,128);
 
  function requireOnline(offline){
   if(offline)throw bad(OFFLINE_MSG);
+ }
+
+ /** 校验分集/剧集/评论 ID（8–30 位纯数字）；失败抛中文 400，不触达 hgweb/文件/网络。 */
+ function requireId(value,message){
+  if(!ID_RE.test(value))throw bad(message);
+  return value;
+ }
+ function requireSeriesId(value){
+  if(!value)throw bad('缺少 series_id');
+  return requireId(value,'剧集编号无效');
+ }
+ function requireVid(value){
+  if(!value)throw bad('缺少 vid');
+  return requireId(value,'分集编号无效');
+ }
+ function requireTaskId(value,{missing='缺少 id'}={}){
+  if(!value)throw bad(missing);
+  if(!TASK_ID_RE.test(value))throw bad('任务编号无效');
+  return value;
  }
 
  async function searchRoute(q,offline){
@@ -708,9 +1140,7 @@ export function createTheater({s,dir}={}){
 
  async function episodesRoute(q,offline){
   requireOnline(offline);
-  const sid=strParam(q,'series_id',64);
-  if(!sid)throw bad('缺少 series_id');
-  if(!INT_RE.test(sid))throw bad('series_id 格式不正确');
+  const sid=requireSeriesId(rawParam(q,'series_id'));
   let data;
   try{data=await hgJson('/episodes?series_id='+encodeURIComponent(sid))}
   catch(e){
@@ -722,13 +1152,18 @@ export function createTheater({s,dir}={}){
 
  async function streamRoute({req,res,q,offline}){
   requireOnline(offline);
-  const vid=strParam(q,'vid',64);
-  const sid=strParam(q,'series_id',64);
-  const epRaw=strParam(q,'ep',8);
+  const vid=rawParam(q,'vid');
+  const sid=rawParam(q,'series_id');
+  const epRaw=rawParam(q,'ep');
+  // 所有提供的 ID 参数都先过白名单；不合法直接 400，绝不触达 hgweb/缓存文件。
+  if(vid)requireId(vid,'分集编号无效');
+  if(sid)requireId(sid,'剧集编号无效');
+  if(epRaw&&!EP_RE.test(epRaw))throw bad('集号无效');
   let path;
   if(vid)path='/stream?vid='+encodeURIComponent(vid);
   else if(sid){
-   const ep=INT_RE.test(epRaw)?epRaw:'1';
+   // ep 省略默认第 1 集；提供了就必须是 1–4 位数字（上面已校验）。
+   const ep=epRaw||'1';
    path='/stream?series_id='+encodeURIComponent(sid)+'&ep='+ep;
   }else throw bad('缺少 vid 或 series_id+ep');
 
@@ -811,23 +1246,30 @@ export function createTheater({s,dir}={}){
 
  async function videoUrlRoute(q,offline){
   requireOnline(offline);
-  const vid=strParam(q,'vid',64);
-  if(!vid)throw bad('缺少 vid');
+  const vid=requireVid(rawParam(q,'vid'));
   let data;
   try{data=await hgJson('/video_url?vid='+encodeURIComponent(vid))}
   catch(e){
    if(e?.status===400||e?.status===404)throw bad(e.message||'未找到可播放地址',e.status);
+   // 上游取流失败（空响应/限流/熔断等）：把 hgweb 的中文 detail 传给 UI 作错误提示；
+   // 非中文或“剧场服务返回 N”这类无信息量文案回落到通用提示。
+   const detail=String(e?.message||'').trim();
+   if(e?.status===502&&detail&&/[\u4e00-\u9fff]/.test(detail)&&!/^剧场服务返回 \d+$/.test(detail))throw bad(detail.slice(0,180),502);
    throw bad('播放地址读取失败，请稍后重试',502);
   }
-  if(!data||!data.url)throw bad('该集暂无可用播放地址',404);
+  // 纯预检：BVC2-only（无 url 但 playable=false/codec=bytevc2）也是有效结论，原样返回；
+  // 其它无 url 情况（上游确实没有直链）如实 404。
+  if(!videoUrlUsable(data))throw bad('该集暂无可用播放地址',404);
   return data;
  }
 
  async function danmakuRoute(q,offline){
   requireOnline(offline);
-  const sid=strParam(q,'series_id',64);
-  const episodeId=strParam(q,'episode_id',64)||strParam(q,'vid',64);
+  const sid=rawParam(q,'series_id');
+  const episodeId=rawParam(q,'episode_id')||rawParam(q,'vid');
   if(!sid||!episodeId)throw bad('缺少 series_id 或 episode_id');
+  requireId(sid,'剧集编号无效');
+  requireId(episodeId,'分集编号无效');
   const cached=cachedDanmaku(sid,episodeId);
   if(cached)return cached;
   let client;
@@ -849,6 +1291,82 @@ export function createTheater({s,dir}={}){
   };
   putDanmakuCache(sid,episodeId,data);
   return data;
+ }
+
+ async function commentsRoute(q,offline){
+  requireOnline(offline);
+  // 与分集/剧集同口径：series_id / episode_id 必须 8–30 位纯数字；page 仅 1–2。
+  const sid=requireSeriesId(rawParam(q,'series_id'));
+  const episodeId=rawParam(q,'episode_id');
+  if(episodeId)requireId(episodeId,'分集编号无效');
+  const pageRaw=rawParam(q,'page')||'1';
+  if(!PAGE_RE.test(pageRaw))throw bad(`page 需为 1–${COMMENT_MAX_PAGES} 的整数`);
+  const page=Number(pageRaw);
+  if(page<1||page>COMMENT_MAX_PAGES)throw bad(`page 需为 1–${COMMENT_MAX_PAGES} 的整数`);
+
+  // 缓存命中直接返回；episode_id 只是调用方上下文，评论按剧集条目聚合，不参与缓存键。
+  const cacheKey=`${sid}:${page}`;
+  const hit=cachedComment(cacheKey);
+  if(hit)return {...hit.data,episode_id:episodeId||null,cached:true};
+
+  // 第 2 页：2 分钟内缓存过第 1 页则复用其游标与条目（用于去重）；否则静默补取第 1 页。
+  let firstPage=null;
+  if(page>1){
+   const prev=cachedComment(`${sid}:1`);
+   if(prev?.firstPage&&Date.now()-prev.at<=2*60*1000)firstPage=prev.firstPage;
+  }
+  let got;
+  try{
+   got=await collectComments({
+    fetchPage:args=>commentFetch(args),
+    seriesId:sid,
+    page,
+    maxPages:COMMENT_MAX_PAGES,
+    maxItems:COMMENT_MAX_ITEMS,
+    pageSize:COMMENT_PAGE_SIZE,
+    firstPage,
+   });
+  }catch(e){
+   const raw=String(e?.message||'');
+   const detail=/[\u4e00-\u9fff]/.test(raw)&&raw.length<=60?raw:'';
+   throw bad('评论获取失败，请稍后重试'+(detail?`（${detail}）`:''),502);
+  }
+  const base={
+   count:got.items.length,
+   total:got.total,
+   partial:!!got.partial,
+   items:got.items,
+   loaded:got.loaded,
+   hasMore:!!got.hasMore,
+   page,
+   maxPages:COMMENT_MAX_PAGES,
+   pageSize:COMMENT_PAGE_SIZE,
+   maxItems:COMMENT_MAX_ITEMS,
+   pagesFetched:got.pages,
+   scope:'series',
+   series_id:sid,
+   cached:false,
+   collectedAt:new Date().toISOString(),
+  };
+  if(page===1){
+   putCommentCache(`${sid}:1`,{data:base,cursor:got.cursor??'',firstPage:got.firstPage??null});
+  }else{
+   putCommentCache(`${sid}:${page}`,{data:base,cursor:got.cursor??''});
+   // 静默补取的第 1 页顺手缓存，后续翻回第 1 页或再次“加载更多”无需重复请求。
+   if(!firstPage&&got.firstPage){
+    const fp=got.firstPage;
+    const fpItems=Array.isArray(fp.items)?fp.items:[];
+    const fpTotal=Number.isFinite(Number(fp.total))?Number(fp.total):null;
+    const fpMore=!!fp.hasMore;
+    const fpPartial=fpMore||(fpTotal!==null&&fpTotal>fpItems.length);
+    putCommentCache(`${sid}:1`,{
+     data:{count:fpItems.length,total:fpTotal,partial:fpPartial,items:fpItems,loaded:fpItems.length,hasMore:COMMENT_MAX_PAGES>1&&(fpMore||(fpTotal!==null&&fpTotal>fpItems.length)),page:1,maxPages:COMMENT_MAX_PAGES,pageSize:COMMENT_PAGE_SIZE,maxItems:COMMENT_MAX_ITEMS,pagesFetched:1,scope:'series',series_id:sid,cached:false,collectedAt:new Date().toISOString()},
+     cursor:fp.cursor??'',
+     firstPage:fp,
+    });
+   }
+  }
+  return {...base,episode_id:episodeId||null};
  }
 
  async function imgRoute({q,res}){
@@ -878,9 +1396,8 @@ export function createTheater({s,dir}={}){
   requireOnline(offline);
   let payload;
   try{payload=await readJsonBody(body,req)}catch(e){throw bad(e?.message||'请求格式错误')}
-  const sid=String(payload.series_id??'').trim();
-  if(!sid)throw bad('缺少 series_id');
-  if(!INT_RE.test(sid))throw bad('series_id 格式不正确');
+  // 进入 hgweb 的 series_id 先过 8–30 位数字白名单；非法时 task 不会被创建。
+  const sid=requireSeriesId(String(payload.series_id??'').trim());
   const toEp=(v,def)=>{if(v===undefined||v===null||v==='')return def;const n=Number(v);return Number.isInteger(n)?n:NaN};
   const start=toEp(payload.start,1),end=toEp(payload.end,start);
   if(!Number.isInteger(start)||start<1||start>10000)throw bad('起始集号需为 1–10000 的整数');
@@ -898,8 +1415,9 @@ export function createTheater({s,dir}={}){
  }
 
  async function taskRoute(q){
-  const id=strParam(q,'id',64);
-  if(!id)throw bad('缺少 id');
+  // 任务 id 只允许字母/数字/下划线/连字符（hgweb 任务格式 dl_<base36>_<n>）；
+  // 非法 id 在触达 hgweb 之前直接 400。
+  const id=requireTaskId(rawParam(q,'id'));
   let data;
   try{data=await hgJson('/download/task?id='+encodeURIComponent(id))}
   catch(e){
@@ -911,8 +1429,8 @@ export function createTheater({s,dir}={}){
  }
 
  async function jobRoute(q){
-  const id=strParam(q,'id',64);
-  if(!id)throw bad('缺少 id');
+  // 解析任务 id 为本地 UUID（不进入 hgweb）；同样按安全字符集校验，避免任意键查询。
+  const id=requireTaskId(rawParam(q,'id'));
   const job=s.get('job',id);
   if(!job)return {id,status:'unknown',steps:[],reportIds:[]};
   return job;
@@ -1146,9 +1664,8 @@ export function createTheater({s,dir}={}){
   requireOnline(offline);
   let payload;
   try{payload=await readJsonBody(body,req)}catch(e){throw bad(e?.message||'请求格式错误')}
-  const sid=String(payload.series_id??'').trim();
-  if(!sid)throw bad('缺少 series_id');
-  if(!INT_RE.test(sid))throw bad('series_id 格式不正确');
+  // 进入 hgweb 的 series_id 先过 8–30 位数字白名单；非法时不启动解析任务/不下载。
+  const sid=requireSeriesId(String(payload.series_id??'').trim());
   const range=planParseRange({start:payload.start,end:payload.end,maxEpisodes:payload.maxEpisodes});
   const reqTitle=String(payload.title??'').trim().slice(0,80);
   if(parseBusy)throw bad('已有剧本解析任务进行中',409);
@@ -1180,13 +1697,14 @@ export function createTheater({s,dir}={}){
    if(method==='GET'&&route==='/api/theater/stream'){fallback='播放流暂不可用，请稍后重试';await streamRoute({req,res,q:urlq,offline});return true}
    if(method==='GET'&&route==='/api/theater/video_url'){fallback='播放地址读取失败，请稍后重试';sendJson(await videoUrlRoute(urlq,offline));return true}
    if(method==='GET'&&route==='/api/theater/danmaku'){fallback='弹幕获取失败，请稍后重试';sendJson(await danmakuRoute(urlq,offline));return true}
+   if(method==='GET'&&route==='/api/theater/comments'){fallback='评论获取失败，请稍后重试';sendJson(await commentsRoute(urlq,offline));return true}
    if(method==='GET'&&route==='/api/theater/img'){fallback='封面读取失败';await imgRoute({q:urlq,res});return true}
    if(method==='GET'&&route==='/api/theater/task'){fallback='任务查询失败，请稍后重试';sendJson(await taskRoute(urlq));return true}
    if(method==='GET'&&route==='/api/theater/job'){fallback='任务查询失败，请稍后重试';sendJson(await jobRoute(urlq));return true}
    if(method==='POST'&&route==='/api/theater/download'){fallback='下载任务创建失败，请稍后重试';sendJson(await downloadRoute(body,req,offline));return true}
    if(method==='POST'&&route==='/api/theater/parse'){fallback='剧本解析任务创建失败，请稍后重试';sendJson(await parseRoute(body,req,offline));return true}
    // 已知路径但方法不对 → 405；未知路径 → 404。
-   const known=['/api/theater/search','/api/theater/rank','/api/theater/episodes','/api/theater/stream','/api/theater/video_url','/api/theater/danmaku','/api/theater/img','/api/theater/task','/api/theater/job','/api/theater/download','/api/theater/parse'];
+   const known=['/api/theater/search','/api/theater/rank','/api/theater/episodes','/api/theater/stream','/api/theater/video_url','/api/theater/danmaku','/api/theater/comments','/api/theater/img','/api/theater/task','/api/theater/job','/api/theater/download','/api/theater/parse'];
    failMsg(known.includes(route)?'方法不匹配':'未找到',known.includes(route)?405:404);
    return true;
   }catch(e){

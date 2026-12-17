@@ -39,6 +39,11 @@
     '#fanqie .fq-rowsub{font-size:12px;color:var(--sub);margin-top:2px}',
     '#fanqie .fq-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}',
     '#fanqie .fq-tag{font-size:11px;line-height:1.6;padding:1px 7px;border:1px solid var(--line);border-radius:3px;color:var(--sub);background:#fafafa;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;min-width:0}',
+    '#fanqie .fq-tagbox{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px;min-width:0}',
+    '#fanqie .fq-tagbox .fq-tags{margin-top:0;width:100%}',
+    '#fanqie .fq-tagsrc{font-size:11px;line-height:1.6;color:var(--sub);width:100%;margin-top:1px}',
+    '#fanqie .fq-cpnote{font-size:11px;line-height:1.7;color:var(--sub);width:100%;overflow-wrap:anywhere}',
+    '#fanqie .fq-detailhead .fq-tagbox{flex:1 1 100%;margin-top:0}',
     '#fanqie .fq-rowstat{display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding-top:3px;font-variant-numeric:tabular-nums}',
     '#fanqie .fq-rowstat b{font-size:15px;font-weight:650;white-space:nowrap}',
     '#fanqie .fq-rowstat small{font-size:11px;color:var(--sub)}',
@@ -102,7 +107,7 @@
     '  <p id="fqReaderMsg" class="notice" role="status"></p>',
     '  <div id="fqReaderText" class="fq-reader"></div>',
     '  <div class="fq-reader-tools"><button type="button" id="fqReaderPrev">上一章</button><button type="button" id="fqReaderNext">下一章</button><button type="button" id="fqReaderBack2">回目录</button><button type="button" id="fqReaderShelf" class="primary">边读边拆（去书架）</button></div>',
-    '  <small id="fqReaderNote" class="fq-reader-note">口径：仅公开免费章节；字体已解码；不等于全文。锁定章节不可读；图文混排或字体变更的章节会明确报错，不展示未校验文本。阅读数据仅用于研究。</small>',
+    '  <small id="fqReaderNote" class="fq-reader-note">口径：仅公开免费章节；字体已解码；不等于全文。锁定章节不可读；图文混排、字体变更或未通过校验的章节会失败关闭并统一提示「不在公开免费范围或字体格式已变化」，不展示未校验文本。阅读数据仅用于研究。</small>',
     '</section>',
   ].join('\n');
 
@@ -119,7 +124,7 @@
 
   function humanError(e, fallback) {
     var m = e && e.message ? e.message : (fallback || '请求失败，请稍后重试。');
-    if (m === '请先关闭页面离线') return '已开启页面离线：请关闭「页面离线」后再读取榜单与目录；已缓存章节仍可直接阅读。';
+    if (m === '请先关闭页面离线') return '已开启页面离线：请关闭「页面离线」后再读取榜单与目录；当前已打开的详情/阅读器内，已缓存章节仍可直接阅读（刷新页面后离线无法重新进入详情）。';
     if (/不在公开免费范围|字体格式/.test(m)) return '该章节不在公开免费范围或字体格式已变化；为避免展示未校验内容，本章不显示。';
     return m;
   }
@@ -271,6 +276,33 @@
     syncListControls();
   }
 
+  // 标签/CP 说明都只是简介启发式提取，不是番茄官网题材标签；在列表和详情统一标注来源。
+  function tagsBlock(tags, cpNote) {
+    var hasTags = !!(tags && tags.length), hasCp = !!cpNote;
+    if (!hasTags && !hasCp) return null;
+    var box = node('div', null, 'fq-tagbox');
+    if (hasTags) {
+      var row = node('div', null, 'fq-tags');
+      tags.forEach(function (t) {
+        var chip = node('span', t, 'fq-tag');
+        chip.title = t + ' · 简介启发式标签（自动提取，非官网，可能不全或误提）';
+        row.append(chip);
+      });
+      box.append(row);
+    }
+    if (hasCp) {
+      var cp = node('div', null, 'fq-cpnote');
+      cp.textContent = 'CP / 角色组合（简介）：' + cpNote;
+      cp.title = '来自简介的角色组合描述，不是题材标签，未经官网核对';
+      box.append(cp);
+    }
+    var src = node('div', null, 'fq-tagsrc');
+    src.textContent = '简介标签（自动提取，非官网）';
+    src.title = '标签与 CP 说明由榜单简介文本启发式提取，可能不全或误提；不是番茄官网题材标签';
+    box.append(src);
+    return box;
+  }
+
   function rankRow(b, data) {
     var row = node('div', null, 'fq-row');
     row.append(node('div', String(b.rank == null ? '' : b.rank).padStart(2, '0'), 'fq-rank-no'));
@@ -282,15 +314,8 @@
     main.append(link);
     var sub = [b.author || '佚名', data.categoryName || ''].filter(Boolean).join(' · ');
     main.append(node('div', sub, 'fq-rowsub'));
-    if (b.tags && b.tags.length) {
-      var tags = node('div', null, 'fq-tags');
-      b.tags.forEach(function (t) {
-        var chip = node('span', t, 'fq-tag');
-        chip.title = t;
-        tags.append(chip);
-      });
-      main.append(tags);
-    }
+    var tagBox = tagsBlock(b.tags, b.cpNote);
+    if (tagBox) main.append(tagBox);
     row.append(main);
     var rc = node('div', null, 'fq-rowstat');
     rc.append(node('b', b.readCount == null ? '—' : short(b.readCount)), node('small', '阅读数'));
@@ -319,7 +344,7 @@
     var pages = data.pages || 0;
     $('fqPager').hidden = pages <= 1;
     $('fqPagerInfo').textContent = '第 ' + (data.page || 1) + ' / ' + Math.max(1, pages) + ' 页 · 共 ' + (data.total == null ? data.books.length : data.total) + ' 条';
-    $('fqRankNote').textContent = GENDER_LABEL[data.gender] + ' · ' + data.categoryName + ' · ' + data.rankName + ' · 共 ' + (data.total == null ? data.books.length : data.total) + ' 本。阅读数取榜单 read_count（官网榜单页显示为「在读」，不是实时在读人数）；字数为 wordNumber；公开榜单最多展示前 100 名。';
+    $('fqRankNote').textContent = GENDER_LABEL[data.gender] + ' · ' + data.categoryName + ' · ' + data.rankName + ' · 共 ' + (data.total == null ? data.books.length : data.total) + ' 本。阅读数取榜单 read_count（官网榜单页显示为「在读」，不是实时在读人数）；字数为 wordNumber；本工具最多展示前 100 名（官网 total 为 100，但接口在第 100 名之后仍会返回条目，本工具硬截到前 100）。标签与 CP 说明由简介启发式自动提取，非官网标签，可能不全或误提。';
     var notes = [];
     if (data.source === 'page') notes.push('榜单接口暂不可用，已退回官网首屏（仅前 10 本，无法翻页）。');
     if (data.unknownGlyphs) notes.push('有 ' + data.unknownGlyphs + ' 个私用区字形未能解码，已保留原字符，未编造。');
@@ -330,7 +355,7 @@
   async function loadList() {
     if (!ui.category) { renderRankError('暂未取得榜单分类，请稍后重试。'); return; }
     if (offline()) {
-      renderRankError('已开启页面离线：请关闭「页面离线」后再读取榜单与目录；已缓存章节仍可直接阅读。');
+      renderRankError('已开启页面离线：请关闭「页面离线」后再读取榜单与目录；当前已打开的详情/阅读器内，已缓存章节仍可直接阅读（刷新页面后离线无法重新进入详情）。');
       return;
     }
     var seq = ++ui.listSeq;
@@ -394,15 +419,11 @@
 
     var head = node('div', null, 'fq-detailhead');
     head.append(node('h2', d.title || b.name || '（未命名）'));
-    if (b.tags && b.tags.length) {
-      var tags = node('div', null, 'fq-tags');
-      b.tags.forEach(function (t) {
-        var chip = node('span', t, 'fq-tag');
-        chip.title = t;
-        tags.append(chip);
-      });
-      head.append(tags);
-    }
+    // 详情优先用 /book 返回的简介标签（来自官网书页简介），缺失时回退榜单条目。
+    var tags = (d.tags && d.tags.length ? d.tags : b.tags) || [];
+    var cpNote = d.cpNote || b.cpNote || '';
+    var tagBox = tagsBlock(tags, cpNote);
+    if (tagBox) head.append(tagBox);
     body.append(head);
 
     var meta = node('div', null, 'fq-metarow');
@@ -428,6 +449,7 @@
 
     body.append(node('h3', '简介'));
     body.append(node('p', (b.abstract || '').trim() || '榜单未提供简介。', 'fq-abstract'));
+    body.append(node('p', '标签说明：标签与 CP 说明由简介文本启发式提取（自动提取，非官网标签），可能不全或误提；以简介原文为准。', 'fq-hint'));
 
     body.append(node('h3', '章节目录'));
     body.append(node('p', '仅公开免费章节可读；锁定章节不可读（已标注「锁定」）。', 'fq-hint'));

@@ -11,9 +11,11 @@ import {
   testModel,
   createModel,
   normalizeBaseUrl,
+  validateEndpoint,
+  validateEndpointSync,
 } from './model.mjs';
 
-const ENV_KEYS = ['RADAR_MODEL_BASE_URL', 'RADAR_MODEL_API_KEY', 'RADAR_MODEL_NAME'];
+const ENV_KEYS = ['RADAR_MODEL_BASE_URL', 'RADAR_MODEL_API_KEY', 'RADAR_MODEL_NAME', 'RADAR_ONLINE'];
 const originalFetch = globalThis.fetch;
 const originalEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 
@@ -119,7 +121,8 @@ test('saveConfig 保存/掩码/保留旧 key/校验/本机地址归一', () => {
   assert.throws(() => saveConfig(s, {baseUrl: 'not a url', model: 'm'}), /http\/https|本机地址/);
   assert.throws(() => saveConfig(s, {baseUrl: '', model: 'm'}), /不能为空/);
   assert.throws(() => saveConfig(s, {baseUrl: 'https://api.example.com/v1', model: '   '}), /模型名称不能为空/);
-  assert.throws(() => saveConfig(s, {baseUrl: 'https://api.example.com/v1', model: 'm', temperature: 3}), /temperature/);
+  // 温度校验放在同 origin 上（换 origin 且不带新 key 会先被 Key 保护拒绝，见专门测试）
+  assert.throws(() => saveConfig(s, {baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', temperature: 3}), /temperature/);
   assert.throws(() => saveConfig(s, {baseUrl: 'https://api.example.com/v1', model: 'm', apiKey: 'sk a b'}), /空白/);
   assert.equal(s.get('setting', 'model').model, 'qwen2.5-max');
 });
@@ -359,4 +362,220 @@ test('createModel 路由：GET/POST /api/model、POST /api/model/test、错误�
   assert.equal(r.failed[0].status, 405);
   r = await call({method: 'GET', p: '/api/model/whatever'});
   assert.equal(r.failed[0].status, 404);
+});
+
+// ---------------------------------------------------------------- P1-2 模型安全：换 origin 不沿用旧 Key
+test('baseUrl origin 变化时不得沿用旧 Key：同 origin 保留，换 host/端口/协议必须重填或 __CLEAR__', () => {
+  const s = fakeStore();
+  saveConfig(s, {baseUrl: 'http://localhost:11434/v1', model: 'm1', apiKey: KEY});
+  // 同 origin、仅路径变化 → 保留旧 key
+  const kept = saveConfig(s, {baseUrl: 'http://localhost:11434/v2/', model: 'm2'});
+  assert.equal(kept.hasKey, true);
+  assert.equal(kept.baseUrl, 'http://localhost:11434/v2');
+  assert.equal(kept.keyTail, 'abcd');
+  assert.equal(s.get('setting', 'model').apiKey, KEY);
+  // 换端口（不同 origin）→ 拒绝，旧配置保持不变
+  assert.throws(
+    () => saveConfig(s, {baseUrl: 'http://localhost:8080/v1', model: 'm2'}),
+    (e) => {
+      assert.match(e.message, /更换模型接口地址时请重新填写 API Key/);
+      assert.match(e.message, /避免把已存 Key 发往新地址/);
+      assert.equal(e.message.includes(KEY), false);
+      return true;
+    },
+  );
+  assert.equal(s.get('setting', 'model').baseUrl, 'http://localhost:11434/v2');
+  assert.equal(s.get('setting', 'model').apiKey, KEY);
+  // 换主机 / 换协议（即使主机端口相同）都算不同 origin → 拒绝
+  assert.throws(() => saveConfig(s, {baseUrl: 'http://127.0.0.1:11434/v1', model: 'm2'}), /重新填写 API Key/);
+  assert.throws(() => saveConfig(s, {baseUrl: 'https://localhost:11434/v1', model: 'm2'}), /重新填写 API Key/);
+  // 显式空字符串同样视为未提供新 key → 拒绝
+  assert.throws(() => saveConfig(s, {baseUrl: 'http://localhost:8080/v1', model: 'm2', apiKey: ''}), /重新填写 API Key/);
+  // 带新 key 可换 host
+  const moved = saveConfig(s, {baseUrl: 'https://api.example.com/v1', model: 'm2', apiKey: 'sk-new-key-9999'});
+  assert.equal(moved.hasKey, true);
+  assert.equal(moved.keyTail, '9999');
+  assert.equal(moved.baseUrl, 'https://api.example.com/v1');
+  assert.equal(s.get('setting', 'model').apiKey, 'sk-new-key-9999');
+  // 换 host + __CLEAR__ 仍可清空
+  const cleared = saveConfig(s, {baseUrl: 'https://another.example.com/v1', model: 'm2', apiKey: '__CLEAR__'});
+  assert.equal(cleared.hasKey, false);
+  assert.equal(cleared.baseUrl, 'https://another.example.com/v1');
+  assert.equal(s.get('setting', 'model').apiKey, '');
+  // 旧配置没有 Key 时，换 host 无需重填
+  const noKey = saveConfig(s, {baseUrl: 'http://localhost:11435/v1', model: 'm2'});
+  assert.equal(noKey.configured, false);
+  assert.equal(noKey.baseUrl, 'http://localhost:11435/v1');
+
+  // 旧 Key 来自环境变量时同样保护：换 origin 必须重填；同 origin 可保存
+  const s2 = fakeStore();
+  process.env.RADAR_MODEL_API_KEY = KEY;
+  process.env.RADAR_MODEL_BASE_URL = 'https://api.example.com/v1';
+  assert.throws(() => saveConfig(s2, {baseUrl: 'https://other.example.com/v1', model: 'm'}), /重新填写 API Key/);
+  const same = saveConfig(s2, {baseUrl: 'https://api.example.com/v2', model: 'm'});
+  assert.equal(same.hasKey, true);
+  assert.equal(same.source, 'env');
+});
+
+// ---------------------------------------------------------------- P1-2 在线 SSRF 限制
+test('RADAR_ONLINE=1：仅允许 https 公网；拒绝 http、回环/私网/链路本地/元数据；桌面版允许 localhost/私网但始终拒绝元数据', async () => {
+  process.env.RADAR_ONLINE = '1';
+  const s = fakeStore();
+  // 允许：公网 https 字面 IP（避免单测依赖真实 DNS）
+  const ok = saveConfig(s, {baseUrl: 'https://93.184.216.34/v1', model: 'm', apiKey: KEY});
+  assert.equal(ok.baseUrl, 'https://93.184.216.34/v1');
+  // http 公网 → 拒绝
+  assert.throws(() => saveConfig(s, {baseUrl: 'http://93.184.216.34/v1', model: 'm', apiKey: KEY}), /仅允许 https/);
+  const badUrls = [
+    'https://localhost/v1',
+    'https://localhost:11434/v1',
+    'https://127.0.0.1:11434/v1',
+    'https://127.1.2.3/v1',
+    'https://10.0.0.5:8080/v1',
+    'https://172.16.0.9/v1',
+    'https://172.31.255.1/v1',
+    'https://192.168.1.10/v1',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://0.0.0.0/v1',
+    'https://[::1]:11434/v1',
+    'https://[fc00::1]/v1',
+    'https://[fe80::1]/v1',
+    'https://[::ffff:127.0.0.1]/v1',
+    'https://metadata.google.internal/v1',
+    'https://100.64.0.1/v1',
+  ];
+  for (const bad of badUrls) {
+    assert.throws(() => saveConfig(s, {baseUrl: bad, model: 'm', apiKey: KEY}), /在线版|云元数据|仅允许 https/, bad);
+  }
+  // 172.15/172.32 不在 172.16/12 私网段 → 允许
+  assert.equal(saveConfig(s, {baseUrl: 'https://172.15.0.1/v1', model: 'm', apiKey: KEY}).baseUrl, 'https://172.15.0.1/v1');
+  assert.equal(saveConfig(s, {baseUrl: 'https://172.32.0.1/v1', model: 'm', apiKey: KEY}).baseUrl, 'https://172.32.0.1/v1');
+
+  // DNS 解析后校验（注入 lookup，离线）：解析到内网/元数据 → 拒绝；解析失败 → 拒绝；公网 → 允许
+  const priv = async () => [{address: '10.1.2.3', family: 4}];
+  await assert.rejects(() => validateEndpoint('https://llm.example.com/v1', {online: true, lookup: priv}), /解析到本机\/内网/);
+  const fail = async () => { throw Error('ENOTFOUND'); };
+  await assert.rejects(() => validateEndpoint('https://offline.example.com/v1', {online: true, lookup: fail}), /域名解析失败/);
+  const pub = async () => [{address: '93.184.216.34', family: 4}];
+  const v = await validateEndpoint('https://llm.example.com/v1', {online: true, lookup: pub});
+  assert.equal(v.hostname, 'llm.example.com');
+  assert.deepEqual(v.addresses, ['93.184.216.34']);
+  await assert.rejects(
+    () => validateEndpoint('https://llm.example.com/v1', {online: true, lookup: async () => [{address: '169.254.169.254', family: 4}]}),
+    /云元数据/,
+  );
+  // 同步校验：在线拒绝 http/内网（供 saveConfig 与 chat/testModel 第一道校验使用）
+  assert.throws(() => validateEndpointSync('http://93.184.216.34/v1', {online: true}), /仅允许 https/);
+  assert.throws(() => validateEndpointSync('https://192.168.0.1/v1', {online: true}), /在线版不允许/);
+  assert.equal(validateEndpointSync('https://93.184.216.34/v1', {online: true}).hostname, '93.184.216.34');
+
+  // 桌面版（无 RADAR_ONLINE）：允许 localhost/私网与 http；始终拒绝元数据地址/主机名；域名解析到元数据也拒绝
+  delete process.env.RADAR_ONLINE;
+  const d = fakeStore();
+  assert.equal(saveConfig(d, {baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen', apiKey: KEY}).baseUrl, 'http://127.0.0.1:11434/v1');
+  assert.equal(saveConfig(d, {baseUrl: 'http://192.168.1.20:8000/v1', model: 'qwen', apiKey: 'sk-new-key-9999'}).baseUrl, 'http://192.168.1.20:8000/v1');
+  assert.equal(saveConfig(d, {baseUrl: 'http://localhost:11434/v1', model: 'qwen', apiKey: 'sk-new-key-8888'}).baseUrl, 'http://localhost:11434/v1');
+  for (const bad of [
+    'http://169.254.169.254/latest/meta-data/',
+    'https://169.254.169.254/v1',
+    'http://metadata.google.internal/computeMetadata/v1/',
+    'https://metadata.google.internal/v1',
+    'http://100.100.100.200/latest/meta-data/',
+    'http://[fd00:ec2::254]/latest/meta-data/',
+  ]) {
+    assert.throws(() => saveConfig(d, {baseUrl: bad, model: 'm', apiKey: KEY}), /云元数据/, bad);
+  }
+  await assert.rejects(
+    () => validateEndpoint('http://foo.example.com/v1', {online: false, lookup: async () => [{address: '169.254.169.254', family: 4}]}),
+    /云元数据/,
+  );
+  // 桌面版：解析为公网或解析失败均放行（本地/内网模型、离线场景）
+  const vd = await validateEndpoint('http://foo.example.com/v1', {online: false, lookup: async () => [{address: '93.184.216.34', family: 4}]});
+  assert.equal(vd.hostname, 'foo.example.com');
+  const vf = await validateEndpoint('http://foo.example.com/v1', {online: false, lookup: async () => { throw Error('ENOTFOUND'); }});
+  assert.equal(vf.baseUrl, 'http://foo.example.com/v1');
+});
+
+test('chat/testModel 调用时再次校验：在线版拒绝已存的内网/http/元数据地址且不发请求、不泄露 key；桌面版 localhost 可用', async () => {
+  const s = fakeStore();
+  // 直接用 store 写入不合规配置（模拟旧配置或 env 变化后绕过保存校验的情况）
+  s.put('setting', 'model', {baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', apiKey: KEY});
+  process.env.RADAR_ONLINE = '1';
+  let called = 0;
+  globalThis.fetch = async () => { called += 1; return successResponse('x'); };
+  await assert.rejects(
+    () => chat(s, [{role: 'user', content: 'hi'}]),
+    (e) => {
+      assert.match(e.message, /在线版|https/);
+      assert.equal(e.message.includes(KEY), false);
+      return true;
+    },
+  );
+  assert.equal(called, 0, '不合规地址不得发出请求');
+  const tm = await testModel(s);
+  assert.equal(tm.ok, false);
+  assert.match(tm.error, /在线版|https/);
+  assert.equal(tm.error.includes(KEY), false);
+  assert.equal(called, 0);
+
+  // 元数据地址即使桌面版也拒绝（chat 与 testModel 都不发请求）
+  delete process.env.RADAR_ONLINE;
+  s.put('setting', 'model', {baseUrl: 'http://169.254.169.254/v1', model: 'm', apiKey: KEY});
+  await assert.rejects(() => chat(s, [{role: 'user', content: 'hi'}]), /云元数据/);
+  const tm2 = await testModel(s);
+  assert.equal(tm2.ok, false);
+  assert.match(tm2.error, /云元数据/);
+  assert.equal(called, 0);
+
+  // 桌面版 localhost（本地 Ollama 等）允许，正常发请求（不触发真 DNS 依赖：localhost 会解析）
+  s.put('setting', 'model', {baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', apiKey: KEY});
+  const reply = await chat(s, [{role: 'user', content: 'hi'}]);
+  assert.equal(reply, 'x');
+  assert.equal(called, 1);
+});
+
+test('createModel 路由在线版：http/内网/元数据保存被拒（400），公网 https 通过；换 host 不带 key 被拒', async () => {
+  process.env.RADAR_ONLINE = '1';
+  const s = fakeStore();
+  const svc = createModel({s});
+  async function call({method = 'GET', p = '/api/model', body = {}} = {}) {
+    const sent = [];
+    const failed = [];
+    await svc.handle({
+      req: {method},
+      res: {},
+      p,
+      q: new URLSearchParams(),
+      body: async (max) => {
+        const buf = Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+        if (buf.length > max) throw Error('文件超出大小限制');
+        return buf;
+      },
+      send: (value) => sent.push(value),
+      fail: (msg, status = 400) => failed.push({msg, status}),
+    });
+    return {sent, failed};
+  }
+  let r = await call({method: 'POST', body: {baseUrl: 'http://93.184.216.34/v1', model: 'm', apiKey: KEY}});
+  assert.equal(r.failed[0].status, 400);
+  assert.match(r.failed[0].msg, /仅允许 https/);
+  r = await call({method: 'POST', body: {baseUrl: 'https://10.0.0.5/v1', model: 'm', apiKey: KEY}});
+  assert.equal(r.failed[0].status, 400);
+  assert.match(r.failed[0].msg, /在线版不允许/);
+  r = await call({method: 'POST', body: {baseUrl: 'https://169.254.169.254/latest/meta-data/', model: 'm', apiKey: KEY}});
+  assert.match(r.failed[0].msg, /云元数据/);
+  r = await call({method: 'POST', body: {baseUrl: 'https://93.184.216.34/v1', model: 'm', apiKey: KEY}});
+  assert.equal(r.failed.length, 0);
+  assert.equal(r.sent[0].baseUrl, 'https://93.184.216.34/v1');
+  assert.equal(JSON.stringify(r.sent[0]).includes(KEY), false);
+  // 换 host 不带 key → 400
+  r = await call({method: 'POST', body: {baseUrl: 'https://93.184.216.35/v1', model: 'm'}});
+  assert.equal(r.failed[0].status, 400);
+  assert.match(r.failed[0].msg, /重新填写 API Key/);
+  // 不改 origin 只改路径/模型 → 保留旧 key
+  r = await call({method: 'POST', body: {baseUrl: 'https://93.184.216.34/v2', model: 'm2'}});
+  assert.equal(r.failed.length, 0);
+  assert.equal(r.sent[0].hasKey, true);
+  assert.equal(r.sent[0].keyTail, 'abcd');
+  assert.equal(r.sent[0].model, 'm2');
 });

@@ -134,6 +134,14 @@ function snapshot(t) {
   s.dir = t.dir;
   s.total = t.total;
   s.done = t.done;
+  // 已成功落盘的分集与字节数：调用方据此展示真实文件名（第N集.mp4），
+  // 不要用字面量或猜测集号。字段为增量补充，老调用方忽略即可。
+  s.files = t.files.map((f) => {
+    const o = Json.obj();
+    o.index = f.index;
+    o.size = f.size;
+    return o;
+  });
   s.failed = t.failed.map((f) => {
     const o = Json.obj();
     o.index = f.index;

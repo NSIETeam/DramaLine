@@ -16,6 +16,13 @@
   const s=Math.max(0,Number(ms)||0)/1000;
   return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
  };
+ const fmtCommentTime=iso=>{
+  const d=iso?new Date(iso):null;
+  if(!d||Number.isNaN(d.getTime()))return '';
+  const p=n=>String(n).padStart(2,'0');
+  const y=d.getFullYear()===new Date().getFullYear()?'':d.getFullYear()+'-';
+  return `${y}${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+ };
  const fmtCount=n=>{
   try{if(typeof num==='function')return num(n)}catch{}
   return Number.isFinite(Number(n))?Number(n).toLocaleString('zh-CN'):'—';
@@ -27,6 +34,54 @@
  };
  const elapsed=sec=>{const s=Math.max(0,Math.round(Number(sec)||0));return s>=60?`${Math.floor(s/60)} 分 ${s%60} 秒`:`${s} 秒`};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+ // ==================== 可播性 / 编码提示（与 theater.mjs 纯函数文案保持同源） ====================
+ // 片源多为 HEVC/H.265，浏览器兼容性因系统/版本而异；ByteVC2（H.266/VVC）浏览器无法直解，
+ // 只能下载后用支持 VVC 的本地播放器播放。不要承诺“一定能播”。
+ const PLAYBACK_HINT='片源多为 HEVC/H.265，浏览器兼容性因系统与版本而异（Mac/Safari 通常可直解）；ByteVC2（H.266/VVC）仅能下载后用支持 VVC 的本地播放器播放，页面不保证一定能播。';
+ const BVC2_NOTICE='本集仅提供 ByteVC2（H.266/VVC）片源，浏览器无法直接解码；请点『下载本集』后使用本地播放器';
+ const PLAYBACK_FALLBACK='片源可能为 HEVC/H.265 或 ByteVC2 编码；Mac/Safari 通常可直解，其他浏览器可下载后本地播放。';
+ const PRECHECK_TIMEOUT_MS=4000;
+ const BVC2_CODECS=['bytevc2','vvc','vvc1','vvi1','h266'];
+
+ /** codec 字段 -> 面向用户的短编码名；未知原样返回，空值不编造。 */
+ function codecDisplayName(codec){
+  const raw=String(codec??'').trim();
+  if(!raw)return '';
+  const c=raw.toLowerCase();
+  if(BVC2_CODECS.includes(c))return 'ByteVC2';
+  if(['hevc','h265','hvc1','hev1','bytevc1'].includes(c))return 'HEVC';
+  if(['h264','avc','avc1'].includes(c))return 'H.264';
+  return raw;
+ }
+ /** 归一化 /video_url 响应：只依据上游字段判断可播性与编码/清晰度，取不到不编造。 */
+ function sourceInfo(info){
+  const i=info&&typeof info==='object'?info:{};
+  const rawCodec=String(i.codec??'').trim();
+  const c=rawCodec.toLowerCase();
+  const rawQuality=String(i.definition??'').trim();
+  const quality=rawQuality==='?'||rawQuality==='？'?'':rawQuality;
+  const codecName=codecDisplayName(rawCodec);
+  const bvc2=(!!c&&BVC2_CODECS.includes(c))||i.playable===false;
+  return {
+   codec:rawCodec, codecName, quality,
+   metaText:[codecName,quality].filter(Boolean).join(' '),
+   playable:bvc2?false:(i.playable===true?true:null),
+   bvc2Only:bvc2,
+   detail:String(i.detail??'').trim(),
+  };
+ }
+ /** 播放失败/预检结论 -> 中文提示（优先上游 detail/BVC2 文案，否则给出兼容性提示）。 */
+ function playbackFailureText(code,detail,precheck){
+  const src=sourceInfo(precheck);
+  const raw=String(detail??'').trim().replace(/[。；;.\s]+$/,'');
+  if(src.bvc2Only||/ByteVC2|H\.266|VVC|BVC2/i.test(raw))return BVC2_NOTICE;
+  const c=Number(code);
+  const codeTxt=code!==null&&code!==undefined&&code!==''&&Number.isFinite(c)?`（错误码 ${c}）`:'';
+  const tail='可点『下载本集』后使用本地播放器打开，或重试播放。';
+  if(raw)return `播放失败${codeTxt}：${raw}；${PLAYBACK_FALLBACK}${tail}`;
+  return `播放失败${codeTxt}：片源可能暂不可用，或可能为 HEVC/H.265 或 ByteVC2 编码；Mac/Safari 通常可直解，其他浏览器可下载后本地播放。${tail}`;
+ }
 
  /** 调用 /api/theater/*；离线由调用方先行拦截。 */
  async function call(path,params={},opts={}){
@@ -52,10 +107,22 @@
   ep:null,
   danmaku:[],        // [{id,text,offset_ms,likes}]
   danmakuLoaded:false,
-  searchSeq:0, seriesSeq:0, dmSeq:0,
+  comments:[],       // [{id,text,likes,time,user?}]（剧集级评论，按剧集条目聚合，不是分集弹幕）
+  commentsSeries:null,
+  commentsLoaded:false,
+  commentsLoading:false,
+  commentsMeta:null,
+  commentsPage:0,
+  commentsHasMore:false,
+  commentsError:'',
+  commentsRetry:null, // {page,append}
+  searchSeq:0, seriesSeq:0, dmSeq:0, cmSeq:0,
   taskTimer:null, jobTimer:null, dmTimer:null,
   jobRunning:false, jobId:null, job:null,
   taskRunning:false,
+  dlReq:null,        // 最近一次下载请求的起止集号（失败兜底显示真实集号用）
+  // 播放预检与错误状态（每次选集/重试递增 playSeq，过期响应丢弃）
+  playSeq:0, playInfo:null, playInfoError:'', playState:'idle', nowMetaBase:[],
   shown:new Map(),   // 浮层去重：id -> 过期时间
   lastCur:null,
   els:{},
@@ -92,6 +159,18 @@
 #theater .tdm-item .tt{color:var(--sub);font-variant-numeric:tabular-nums;flex:0 0 auto;font-size:12px;padding-top:1px}
 #theater .tdm-item .tx{overflow-wrap:anywhere}
 #theater .tdm-item.cur{background:#eee;font-weight:600}
+#theater .tcm{border:1px solid var(--line);border-radius:4px;padding:10px 12px;background:#fff;min-width:0}
+#theater .tcm h3{font-size:15px}
+#theater .tcm-meta{color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
+#theater .tcm-list{max-height:440px;overflow:auto;margin-top:8px;padding-right:4px}
+#theater .tcm-item{padding:9px 4px;border-bottom:1px solid #eee;font-size:13px;line-height:1.6}
+#theater .tcm-item:last-child{border-bottom:0}
+#theater .tcm-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:2px}
+#theater .tcm-user{color:var(--ink);font-size:12px;font-weight:650}
+#theater .tcm-likes{margin-left:auto}
+#theater .tcm-text{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#theater .tcm-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+#theater .tcm-msg{margin:6px 0 0}
 #theater .tbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
 #theater .tbar label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--sub)}
 #theater .tbar input[type=number]{width:78px}
@@ -136,7 +215,7 @@
   // 标题
   const head=el('div',null,'line heading');
   const hl=el('div');
-  hl.append(el('h1','红果剧场'),el('p','公开播放/下载 · 弹幕对照 · 本机转写剧本；台词为本机语音识别稿，不是原始拍摄剧本，仅供研究。','tintro'));
+  hl.append(el('h1','红果剧场'),el('p','公开播放/下载 · 弹幕与评论对照 · 本机转写剧本；台词为本机语音识别稿，不是原始拍摄剧本，仅供研究。','tintro'));
   head.append(hl);
   frag.append(head);
 
@@ -209,8 +288,30 @@
   const dmList=el('div',null,'tdm-list');dmList.id='tgDmList';
   dm.append(dmHead,dmNote,dmList);
   stage.append(wrap,dm);
-  playerCard.append(stage);
-  playerCard.append(notice('tgPlayMsg'));
+
+  // 剧集评论（与弹幕分开）：按剧集/作品条目聚合，不随分集切换；最多 2 页 / 100 条。
+  const cm=el('section',null,'tcm');cm.id='tgComments';
+  const cmHead=el('div',null,'line');
+  const cmMeta=el('small');cmMeta.id='tgCmMeta';cmMeta.className='tcm-meta';
+  cmHead.append(el('h3','评论'),cmMeta);
+  const cmNote=el('p',null,'thint');cmNote.id='tgCmNote';
+  const cmMsg=el('p',null,'thint tcm-msg');cmMsg.id='tgCmMsg';cmMsg.setAttribute('role','status');cmMsg.hidden=true;
+  const cmList=el('div',null,'tcm-list');cmList.id='tgCmList';
+  const cmActions=el('div',null,'tcm-actions');cmActions.id='tgCmActions';
+  const cmMore=btn('加载更多评论');cmMore.id='tgCmMore';cmMore.hidden=true;
+  const cmRetry=btn('重试');cmRetry.id='tgCmRetry';cmRetry.hidden=true;
+  cmActions.append(cmMore,cmRetry);
+  cm.append(cmHead,cmNote,cmMsg,cmList,cmActions);
+
+  // 播放器旁固定一行编码/兼容性提示（始终显示，不承诺一定能播）。
+  const codecNote=el('p',PLAYBACK_HINT,'thint');codecNote.id='tgCodecNote';
+  const playMsg=notice('tgPlayMsg');
+  const playActions=el('div',null,'flex');playActions.id='tgPlayActions';playActions.hidden=true;
+  const playRetry=btn('重试播放');playRetry.id='tgPlayRetry';
+  const playDownload=btn('下载本集');playDownload.id='tgPlayDownload';
+  playActions.append(playRetry,playDownload);
+  // 播放提示与操作紧贴播放器，评论在下方。
+  playerCard.append(stage,codecNote,playMsg,playActions,cm);
 
   frag.append(playerCard);
 
@@ -228,7 +329,7 @@
   const dlRange=btn('下载范围');dlRange.id='tgDownloadRange';
   const parseBtn=el('button','解析剧本','primary');parseBtn.type='button';parseBtn.id='tgParseBtn';
   bar1.append(dlOne,startLabel,endLabel,dlRange,parseBtn);
-  const hint=el('p','「下载本集 / 下载范围」把正片解密落盘到数据目录的 hgweb-downloads/<剧名>/第N集.mp4；「解析剧本」会在后台下载所选集数（默认最多 3 集，单任务上限 5 集）→ 本机语音识别台词 → 采集弹幕 → 生成 Markdown + SRT 并存入剧本库。起止集号默认跟随当前选中集，可手动修改；解析期间可继续播放/浏览。','thint');
+  const hint=el('p','「下载本集 / 下载范围」把正片解密落盘到数据目录的 hgweb-downloads/<剧名>/第<集号>集.mp4；「解析剧本」会在后台下载所选集数（默认最多 3 集，单任务上限 5 集）→ 本机语音识别台词 → 采集弹幕 → 生成 Markdown + SRT 并存入剧本库。起止集号默认跟随当前选中集，可手动修改；解析期间可继续播放/浏览。','thint');
   const bar2=el('div',null,'tbar');
   const jobMsgWrap=el('div',null,'tjobmsg');jobMsgWrap.style.flex='1';
   const jobMsg=notice('tgTaskMsg');jobMsg.style.margin='0';jobMsg.style.flex='1 1 260px';
@@ -245,6 +346,8 @@
   Object.assign(st.els,{
    root,mode,form,input,submit,boardBtns,boardHint,list,seriesCard,sTitle,sMeta,sDesc,eps,
    playerCard,jobsCard,pTitle,pMeta,prev,next,auto,video,overlay,dmMeta:byId('tgDmMeta'),dmNote:byId('tgDmNote'),dmList,
+   cmMeta,cmNote,cmMsg,cmList,cmMore,cmRetry,
+   codecNote,playMsg,playActions,playRetry,playDownload,
    dlOne,startInput,endInput,dlRange,parseBtn,steps,jobMsg,jobActions,sClose,
   });
   injectStyle();
@@ -259,6 +362,32 @@
 
  // ==================== 提示 / 离线态 ====================
 
+ function setPlayActions(show){
+  const wrap=st.els.playActions;if(!wrap)return;
+  wrap.hidden=!show;
+ }
+ function clearVideoSource(){
+  const v=st.els.video;if(!v)return;
+  try{v.pause()}catch{}
+  v.removeAttribute('src');try{v.load()}catch{}
+  if(st.els.overlay)st.els.overlay.replaceChildren();
+ }
+ /** 重置当前集播放预检/错误状态；递增 playSeq 让在途的 video_url 预检响应失效。 */
+ function resetPlaybackState(){
+  st.playSeq++;
+  st.playInfo=null;st.playInfoError='';st.playState='idle';st.nowMetaBase=[];
+  setPlayActions(false);
+ }
+ /** 在 #tgNowMeta 追加编码/清晰度（仅在上游返回 codec/definition 时标注，取不到不编造）。 */
+ function setNowMeta(info){
+  const bits=Array.isArray(st.nowMetaBase)?[...st.nowMetaBase]:[];
+  if(info){
+   const meta=sourceInfo(info).metaText;
+   if(meta)bits.push('片源 '+meta);
+  }
+  if(st.els.pMeta)st.els.pMeta.textContent=bits.join(' · ');
+ }
+
  function clearSeriesSelection({keepPlayer=false}={}){
   st.series=null;st.meta=null;st.episodes=[];st.ep=null;st.danmaku=[];st.danmakuLoaded=false;
   if(st.els.seriesCard)st.els.seriesCard.hidden=true;
@@ -270,15 +399,15 @@
   stopDanmakuTimer();
   clearInterval(st.dmTimer);st.dmTimer=null;
   st.ep=null;st.danmaku=[];st.danmakuLoaded=false;st.shown.clear();st.lastCur=null;
-  const v=st.els.video;
-  if(v){try{v.pause()}catch{};v.removeAttribute('src');try{v.load()}catch{}}
-  if(st.els.overlay)st.els.overlay.replaceChildren();
+  resetPlaybackState();
+  resetComments();
+  clearVideoSource();
   if(st.els.playerCard)st.els.playerCard.hidden=true;
   updateControls();
  }
  function isOfflineBlocked(){
   if(!offlineNow())return false;
-  setNotice('tgListMsg','页面离线：红果剧场需要联网搜索、播放、下载与弹幕。请关闭右上「页面离线」后重试。','error');
+  setNotice('tgListMsg','页面离线：红果剧场需要联网搜索、播放、下载、弹幕与评论。请关闭右上「页面离线」后重试。','error');
   updateMode();
   return true;
  }
@@ -287,8 +416,8 @@
   const off=offlineNow();
   m.className='tmode'+(off?' off':'');
   m.textContent=off
-   ?'页面离线：红果剧场需要联网搜索、播放、下载与弹幕。请关闭右上「页面离线」后重试；已加载的页面内容仍可查看。'
-   :'本页可联网：搜索、榜单、播放、下载与弹幕均经本机 hongguo-web 访问红果公开接口；解析只对本机已下载视频做本机转写。弹幕为匿名接口精选样本，与平台评论数不是同一口径。';
+   ?'页面离线：红果剧场需要联网搜索、播放、下载、弹幕与评论。请关闭右上「页面离线」后重试；已加载的页面内容仍可查看。'
+   :'本页可联网：搜索、榜单、播放、下载、弹幕与评论均经本机服务访问红果公开接口；解析只对本机已下载视频做本机转写。弹幕为匿名接口精选样本；评论列表按剧集条目聚合、最多 2 页 / 100 条，均非全量。';
  }
  function updateControls(){
   const off=offlineNow();
@@ -304,6 +433,7 @@
   if(els.endInput)els.endInput.disabled=off||!hasSeries;
   if(els.prev)els.prev.disabled=!hasEp||!prevEp();
   if(els.next)els.next.disabled=!hasEp||!nextEp();
+  if(els.cmMore)els.cmMore.disabled=off||st.commentsLoading;
  }
  const prevEp=()=>{const i=st.episodes.findIndex(e=>e.index===st.ep?.index);return i>0?st.episodes[i-1]:null};
  const nextEp=()=>{const i=st.episodes.findIndex(e=>e.index===st.ep?.index);return i>=0&&i<st.episodes.length-1?st.episodes[i+1]:null};
@@ -451,7 +581,7 @@
    b.setAttribute('aria-pressed',st.ep&&st.ep.index===ep.index?'true':'false');
    const tips=[];
    if(ep.duration)tips.push('时长约 '+elapsed(ep.duration));
-   if(ep.comment_count)tips.push('评论 '+fmtCount(ep.comment_count)+' 条');
+   if(ep.comment_count)tips.push('分集评论数 '+fmtCount(ep.comment_count)+' 条');
    if(ep.title)tips.push(ep.title);
    b.title=tips.join(' · ')||('第 '+ep.index+' 集');
    b.addEventListener('click',()=>{selectEpisode(ep.index)});
@@ -470,6 +600,123 @@
   }
  }
 
+ /** 静默预检 /video_url：超时/失败都不抛（有超时、失败静默回退到 /stream）。 */
+ async function checkVideoUrl(vid,timeoutMs=PRECHECK_TIMEOUT_MS){
+  const ctrl=typeof AbortController==='function'?new AbortController():null;
+  const timer=ctrl?setTimeout(()=>{try{ctrl.abort()}catch{}},timeoutMs):null;
+  try{
+   const data=await call('video_url',{vid},ctrl?{signal:ctrl.signal}:{});
+   return {ok:true,data:data&&typeof data==='object'?data:{},error:''};
+  }catch(e){
+   const name=String(e?.name||'');
+   const msg=String(e?.message||'');
+   const aborted=name==='AbortError'||/aborted|abort/i.test(name+' '+msg);
+   return {ok:false,data:null,error:aborted?'片源预检超时':(msg||'片源预检失败')};
+  }finally{if(timer)clearTimeout(timer)}
+ }
+
+ /** 把预检/接口错误里可读的上游中文 detail 取出来；本模块通用兜底/超时文案不当 detail。 */
+ function cleanPrecheckDetail(msg){
+  const m=String(msg||'').trim();
+  if(!m)return '';
+  if(/预检超时|播放地址读取失败|播放地址预检|未收到有效数据|请求失败 \d+/.test(m))return '';
+  return /[\u4e00-\u9fff]/.test(m)?m.slice(0,180):'';
+ }
+
+ /**
+  * 选集后：先清旧片源，静默预检 video_url（超时/失败回退），再决定：
+  *  - 预检明确 BVC2-only/playable=false：不设置 <video>.src，播放器区域给明确中文提示；
+  *  - 其他情况：照常 /stream 播放（预检只用于标注编码/清晰度与失败归类）。
+  */
+ async function loadEpisodeMedia(ep,{autoplay=false}={}){
+  const seq=++st.playSeq;
+  st.playInfo=null;st.playInfoError='';st.playState='precheck';
+  setPlayActions(false);
+  setNowMeta(null);
+  setNotice('tgPlayMsg','正在预检片源信息…','');
+  // 立即停掉旧片源，避免预检期间上一集还在播放。
+  stopDanmakuTimer();clearInterval(st.dmTimer);st.dmTimer=null;
+  st.shown.clear();st.lastCur=null;
+  clearVideoSource();
+  const r=await checkVideoUrl(ep.vid);
+  if(seq!==st.playSeq||!st.ep||st.ep.index!==ep.index)return;
+  if(r.ok){
+   st.playInfo=r.data;st.playInfoError='';
+   setNowMeta(st.playInfo);
+  }else{
+   st.playInfo=null;st.playInfoError=r.error;
+  }
+  if(sourceInfo(st.playInfo).bvc2Only){
+   st.playState='bvc2';
+   clearVideoSource();
+   setNotice('tgPlayMsg',BVC2_NOTICE,'error');
+   setPlayActions(true);
+   updateControls();
+   return;
+  }
+  // 正常/未知/预检失败：静默回退到流播放。
+  st.playState='loading';
+  const v=st.els.video;
+  v.src='/api/theater/stream?vid='+encodeURIComponent(ep.vid);
+  try{v.load()}catch{}
+  if(autoplay){const p=v.play();if(p&&p.catch)p.catch(()=>{})}
+  updateControls();
+ }
+
+ /**
+  * 播放失败时短探测 /stream（Range 0-0）以读取非 2xx 的 JSON error/detail：
+  * <video> 的 error 事件拿不到响应体，而 stream 的 415 BVC2 / 502 熔断文案正是
+  * 上游/接口的 detail。2xx 说明服务端可出流（可能是浏览器解码问题），不取其正文。
+  */
+ async function probeStreamError(vid,timeoutMs=3500){
+  const ctrl=typeof AbortController==='function'?new AbortController():null;
+  const timer=ctrl?setTimeout(()=>{try{ctrl.abort()}catch{}},timeoutMs):null;
+  try{
+   const res=await fetch('/api/theater/stream?vid='+encodeURIComponent(vid),{cache:'no-store',headers:{Range:'bytes=0-0'},...(ctrl?{signal:ctrl.signal}:{})});
+   if(res.ok){try{const p=res.body&&res.body.cancel&&res.body.cancel();if(p&&p.catch)p.catch(()=>{})}catch{};return {ok:true,detail:'',status:res.status}}
+   let data=null;
+   try{data=await res.json()}catch{}
+   return {ok:false,detail:String(data?.error||data?.detail||'').trim(),status:res.status};
+  }catch{return {ok:false,detail:'',status:0}}
+  finally{if(timer)clearTimeout(timer)}
+ }
+
+ /** 播放失败：优先展示上游/预检 detail/BVC2 文案；否则给 HEVC/BVC2 兼容性提示；保留下载与重试。 */
+ async function showPlaybackFailure(ep,seq,code){
+  if(seq!==st.playSeq||!st.ep||st.ep.index!==ep.index)return;
+  let src=sourceInfo(st.playInfo);
+  let detail=src.detail||cleanPrecheckDetail(st.playInfoError);
+  if(!detail&&!src.bvc2Only){
+   // 预检超时/失败或未给 detail：再短预检一次，尽量拿到上游 detail / BVC2 结论。
+   const r=await checkVideoUrl(ep.vid,2500);
+   if(seq!==st.playSeq||!st.ep||st.ep.index!==ep.index)return;
+   if(r.ok&&r.data){
+    st.playInfo=r.data;st.playInfoError='';setNowMeta(st.playInfo);
+    src=sourceInfo(st.playInfo);
+    if(src.bvc2Only){
+     st.playState='bvc2';clearVideoSource();
+     setNotice('tgPlayMsg',BVC2_NOTICE,'error');setPlayActions(true);return;
+    }
+    detail=src.detail||'';
+   }else if(r.error){st.playInfoError=r.error;}
+  }
+  if(src.bvc2Only){
+   st.playState='bvc2';clearVideoSource();
+   setNotice('tgPlayMsg',BVC2_NOTICE,'error');setPlayActions(true);return;
+  }
+  if(!detail){
+   // 仍无 detail：直接短探 stream 非 2xx 的 JSON error/detail（如 415 BVC2、502 熔断原因）。
+   const probe=await probeStreamError(ep.vid);
+   if(seq!==st.playSeq||!st.ep||st.ep.index!==ep.index)return;
+   if(probe.detail)detail=probe.detail;
+   else if(probe.status===415)detail='该集仅提供浏览器无法直接播放的编码（可能为 ByteVC2/H.266/VVC）';
+  }
+  if(!detail)detail=cleanPrecheckDetail(st.playInfoError);
+  st.playState='error';
+  setNotice('tgPlayMsg',playbackFailureText(code,detail,st.playInfo),'error');
+  setPlayActions(true);
+ }
+
  function selectEpisode(index,{autoplay=false}={}){
   if(isOfflineBlocked())return;
   const ep=st.episodes.find(e=>e.index===Number(index));
@@ -480,8 +727,9 @@
   st.els.pTitle.textContent=title;
   const metaBits=[];
   if(ep.duration)metaBits.push('时长约 '+elapsed(ep.duration));
-  if(ep.comment_count)metaBits.push('本集评论数 '+fmtCount(ep.comment_count)+' 条');
+  if(ep.comment_count)metaBits.push('分集评论数 '+fmtCount(ep.comment_count)+' 条');
   metaBits.push('台词为本机转写');
+  st.nowMetaBase=metaBits;
   st.els.pMeta.textContent=metaBits.join(' · ');
   st.els.playerCard.hidden=false;
   // 起止集号默认跟随当前选中集
@@ -489,16 +737,13 @@
   if(st.els.endInput)st.els.endInput.value=String(ep.index);
   setNotice('tgPlayMsg','');
   setNotice('tgTaskMsg','');
-  // 播放源
-  const v=st.els.video;
-  stopDanmakuTimer();clearInterval(st.dmTimer);st.dmTimer=null;
-  st.shown.clear();st.lastCur=null;st.els.overlay.replaceChildren();
-  v.src='/api/theater/stream?vid='+encodeURIComponent(ep.vid);
-  try{v.load()}catch{}
-  if(autoplay){const p=v.play();if(p&&p.catch)p.catch(()=>{})}
   updateControls();
+  // 预检 + 播放（预检失败静默回退；预检不阻塞其它面板的加载）
+  loadEpisodeMedia(ep,{autoplay});
   // 弹幕
   loadDanmaku(ep);
+  // 评论（剧集级）：同一部剧只自动加载一次，切集不重复请求；失败后由「重试」手动加载。
+  if(st.commentsSeries!==st.series?.id)loadComments(1);
   st.els.playerCard.scrollIntoView({block:'nearest'});
  }
 
@@ -516,10 +761,10 @@
   if(meta)meta.textContent=`样本 ${fmtCount(count)} 条`+(partial?'（不完整）':'');
   const parts=[
    `样本 ${count} 条${partial?'（样本不完整）':''}`,
-   total!==null?`平台弹幕统计 ${fmtCount(total)} 条`:'',
-   cc?`本集评论数 ${fmtCount(cc)} 条`:'',
+   total!==null?`弹幕接口统计 ${fmtCount(total)} 条`:'',
+   cc?`分集评论数 ${fmtCount(cc)} 条`:'',
   ].filter(Boolean);
-  if(note)note.textContent='口径：弹幕来自 openhongguo 匿名接口，最多 4 页 / 约 360 条，平台只下发精选样本，非全量；'+parts.join('，')+'。评论数与弹幕样本不是同一口径，均不代表全量。';
+  if(note)note.textContent='口径：弹幕来自 openhongguo 匿名接口，最多 4 页 / 约 360 条，平台只下发精选样本，非全量；'+parts.join('，')+'。分集评论数、弹幕样本与评论列表总数不是同一口径，均不代表全量。';
  }
 
  async function loadDanmaku(ep){
@@ -551,7 +796,7 @@
   const root=st.els.dmList;root.replaceChildren();
   st.lastCur=null;
   if(!st.danmaku.length){
-   root.append(el('p','本集暂无可采集的弹幕样本（该接口只下发精选弹幕，不代表本集没有评论）。','hint'));
+   root.append(el('p','本集暂无可采集的弹幕样本（该接口只下发精选弹幕，不代表本集没有弹幕或评论；剧集评论见下方）。','hint'));
    return;
   }
   const frag=document.createDocumentFragment();
@@ -572,6 +817,126 @@
    frag.append(row);
   }
   root.append(frag);
+ }
+
+ // ==================== 剧集评论（与弹幕分开） ====================
+
+ function resetComments(){
+  st.cmSeq++;
+  st.comments=[];st.commentsSeries=null;st.commentsLoaded=false;st.commentsLoading=false;
+  st.commentsMeta=null;st.commentsPage=0;st.commentsHasMore=false;st.commentsError='';st.commentsRetry=null;
+  const els=st.els;
+  if(els.cmList)els.cmList.replaceChildren();
+  if(els.cmMeta)els.cmMeta.textContent='';
+  if(els.cmNote)els.cmNote.textContent='';
+  if(els.cmMsg){els.cmMsg.textContent='';els.cmMsg.hidden=true}
+  if(els.cmMore){els.cmMore.hidden=true;els.cmMore.disabled=false}
+  if(els.cmRetry)els.cmRetry.hidden=true;
+ }
+
+ function renderCommentsMeta(data,err){
+  const meta=st.els.cmMeta,note=st.els.cmNote;
+  if(err){
+   if(meta)meta.textContent='评论暂不可用';
+   if(note)note.textContent='口径：评论来自红果公开匿名接口，按剧集（作品）条目聚合，不是分集弹幕；加载失败不影响弹幕、播放与下载。';
+   return;
+  }
+  const count=Number(data?.count)||0;
+  const total=data?.total!==null&&data?.total!==undefined&&Number.isFinite(Number(data.total))?Number(data.total):null;
+  const loaded=Number.isFinite(Number(data?.loaded))?Number(data.loaded):count;
+  const partial=!!data?.partial;
+  const maxPages=Number(data?.maxPages)||2;
+  const maxItems=Number(data?.maxItems)||100;
+  if(meta)meta.textContent=(total!==null?`平台评论 ${fmtCount(total)} 条 · `:'')+`已加载样本 ${fmtCount(loaded)} 条`+(partial?'（非全量）':'（已全量）');
+  const cc=Number(st.ep?.comment_count)||0;
+  const parts=[
+   '口径：评论来自红果公开匿名接口，按剧集（作品）条目聚合，不随分集切换变化，与分集弹幕（时间轴）是两套数据',
+   `平台评论总数 ${total!==null?fmtCount(total)+' 条':'未知'}`,
+   `本页样本 ${count} 条、累计样本 ${loaded} 条`,
+   `最多 ${maxPages} 页 / ${maxItems} 条`,
+   partial?'样本非全量':'已覆盖平台公开返回的评论',
+   cc?`分集元数据「分集评论数 ${fmtCount(cc)} 条」为另一口径，与评论列表总数不一致`:'',
+  ];
+  if(note)note.textContent=parts.filter(Boolean).join('；')+'。';
+ }
+
+ function renderCommentsList(emptyText='正在读取评论…'){
+  const root=st.els.cmList;if(!root)return;
+  root.replaceChildren();
+  if(!st.comments.length){root.append(el('p',emptyText,'hint'));return}
+  const frag=document.createDocumentFragment();
+  for(const c of st.comments){
+   const row=el('div',null,'tcm-item');
+   const head=el('div',null,'tcm-head');
+   if(c.user)head.append(el('b',c.user,'tcm-user'));
+   const t=fmtCommentTime(c.time);if(t)head.append(el('span',t,''));
+   if(c.likes)head.append(el('span','赞 '+fmtCount(c.likes),'tcm-likes'));
+   const body=el('p',c.text,'tcm-text');
+   row.append(head,body);
+   frag.append(row);
+  }
+  root.append(frag);
+ }
+
+ async function loadComments(page=1,{append=false}={}){
+  if(!st.series||!st.els.cmList)return;
+  const sid=st.series.id;
+  if(append&&st.commentsLoading)return;
+  if(offlineNow()){
+   st.commentsLoaded=true;st.commentsLoading=false;st.commentsError='页面离线';st.commentsRetry={page,append};
+   if(!append){st.comments=[];st.els.cmList.replaceChildren(el('p','页面离线：评论需要联网加载。关闭右上「页面离线」后点「重试」。','hint'))}
+   if(st.els.cmMeta)st.els.cmMeta.textContent='评论暂不可用（离线）';
+   if(st.els.cmNote)st.els.cmNote.textContent='口径：评论来自红果公开匿名接口（按剧集条目聚合，非单集弹幕）；离线时无法加载，已加载内容仍可查看。';
+   if(st.els.cmMsg){st.els.cmMsg.hidden=!append;st.els.cmMsg.textContent=append?'页面离线：加载更多需要联网。关闭「页面离线」后点「重试」。':''}
+   if(st.els.cmMore)st.els.cmMore.hidden=true;
+   if(st.els.cmRetry)st.els.cmRetry.hidden=false;
+   return;
+  }
+  const seq=++st.cmSeq;
+  st.commentsLoading=true;st.commentsError='';st.commentsRetry=null;
+  if(st.els.cmMsg){st.els.cmMsg.hidden=true;st.els.cmMsg.textContent=''}
+  if(st.els.cmRetry)st.els.cmRetry.hidden=true;
+  if(st.els.cmMore){st.els.cmMore.disabled=true;if(!append)st.els.cmMore.hidden=true}
+  if(!append){
+   if(st.commentsSeries!==sid){st.comments=[];st.commentsPage=0;st.commentsLoaded=false;st.commentsHasMore=false;st.commentsMeta=null}
+   st.commentsSeries=sid;
+   st.els.cmList.replaceChildren(el('p','正在读取评论…','hint'));
+   if(st.els.cmMeta)st.els.cmMeta.textContent='读取中…';
+   if(st.els.cmNote)st.els.cmNote.textContent='口径：评论来自红果公开匿名接口，按剧集（作品）条目聚合，不是分集弹幕。';
+  }else if(st.els.cmMeta)st.els.cmMeta.textContent='正在加载更多评论…';
+  try{
+   const data=await call('comments',{series_id:sid,episode_id:st.ep?.vid||'',page});
+   if(seq!==st.cmSeq||!st.series||st.series.id!==sid)return;
+   const items=Array.isArray(data.items)?data.items:[];
+   if(append){
+    const seen=new Set(st.comments.map(x=>x.id));
+    for(const it of items){if(it&&it.id&&!seen.has(it.id)){seen.add(it.id);st.comments.push(it)}}
+   }else st.comments=items;
+   st.commentsSeries=sid;st.commentsLoaded=true;st.commentsLoading=false;st.commentsMeta=data;st.commentsHasMore=!!data.hasMore;st.commentsPage=Number(data.page)||page;st.commentsError='';
+   renderCommentsMeta(data,null);
+   renderCommentsList(data.total===0?'该剧暂无公开评论（平台评论总数为 0）。弹幕与播放不受影响。':'评论接口未返回可展示的评论；弹幕与播放不受影响。');
+   if(st.els.cmMore){
+    const more=st.commentsHasMore&&st.commentsPage<Number(data.maxPages||2);
+    st.els.cmMore.hidden=!more;st.els.cmMore.disabled=false;
+    if(more)st.els.cmMore.textContent=`加载更多评论（第 ${st.commentsPage+1} 页）`;
+   }
+   if(append&&st.els.cmMsg){st.els.cmMsg.hidden=items.length>0;st.els.cmMsg.textContent=items.length?'':'没有更多新评论可加载。'}
+  }catch(e){
+   if(seq!==st.cmSeq||!st.series||st.series.id!==sid)return;
+   st.commentsLoading=false;st.commentsError=e?.message||'评论加载失败';st.commentsRetry={page,append};
+   if(!append){
+    st.comments=[];st.commentsLoaded=true;
+    st.els.cmList.replaceChildren(el('p','评论加载失败：'+(e?.message||'请稍后重试')+'。弹幕、播放与下载不受影响。','hint'));
+    renderCommentsMeta(null,e);
+   }else{
+    if(st.commentsMeta)renderCommentsMeta(st.commentsMeta,null);
+    if(st.els.cmMsg){st.els.cmMsg.hidden=false;st.els.cmMsg.textContent='加载更多失败：'+(e?.message||'请稍后重试')+'。已加载的评论仍可查看。'}
+   }
+   if(st.els.cmMore)st.els.cmMore.hidden=true;
+   if(st.els.cmRetry)st.els.cmRetry.hidden=false;
+  }finally{
+   if(seq===st.cmSeq){st.commentsLoading=false;if(st.els.cmMore&&!st.els.cmMore.hidden)st.els.cmMore.disabled=false}
+  }
  }
 
  function currentWindow(){const v=st.els.video;const t=v&&Number.isFinite(v.currentTime)?v.currentTime*1000:0;return {t,from:t-2000,to:t+3500}}
@@ -643,15 +1008,57 @@
   const wrap=st.els.jobActions;if(!wrap)return;
   wrap.replaceChildren(...btns);
  }
+ /** 从任务 dir 取真实下载子目录名（hgweb 返回绝对路径）；取不到才回落剧名。 */
+ function taskDirLabel(task){
+  const raw=String(task?.dir||'').trim();
+  if(raw){
+   const parts=raw.split(/[\\/]+/).filter(Boolean);
+   if(parts.length)return parts[parts.length-1];
+  }
+  return String(task?.title||st.series?.title||'剧名');
+ }
+ /** 真实落盘文件名：优先任务返回的 files（第<集号>集.mp4），其次单集请求的集号；多集无 files 不猜。 */
+ function taskFileNames(task,req){
+  const files=Array.isArray(task?.files)?task.files.filter(f=>f&&Number(f.index)>0):[];
+  if(files.length)return [...new Set(files.map(f=>Number(f.index)))].sort((a,b)=>a-b).map(i=>`第${i}集.mp4`);
+  const r=req||st.dlReq;
+  if(r&&Number.isInteger(r.start)&&r.start===r.end)return [`第${r.start}集.mp4`];
+  return [];
+ }
+ /** 失败/未成功集号：优先任务 failed，其次回落到本次请求的起止集号（失败提示必须带真实集号）。 */
+ function taskFailedIndexes(task,req){
+  const fromFailed=(Array.isArray(task?.failed)?task.failed:[]).map(f=>Number(f?.index)).filter(i=>Number.isInteger(i)&&i>0);
+  if(fromFailed.length)return [...new Set(fromFailed)].sort((a,b)=>a-b);
+  if(task?.status==='error'){
+   const r=req||st.dlReq;
+   if(r&&Number.isInteger(r.start)&&Number.isInteger(r.end)&&r.end>=r.start){
+    const out=[];const cap=Math.min(r.end,r.start+20);
+    for(let i=r.start;i<=cap;i++)out.push(i);
+    return out;
+   }
+  }
+  return [];
+ }
  function renderTask(task){
   if(!task)return;
+  const req=st.dlReq;
   const bits=[];
   if(task.status==='running')bits.push(`下载中：${task.done}/${task.total} 集`);
   else if(task.status==='done')bits.push(`下载完成：${task.done}/${task.total} 集`);
   else bits.push(`下载失败：${task.done}/${task.total} 集`);
-  if(task.failed&&task.failed.length)bits.push(`失败 ${task.failed.length} 集（第 ${task.failed.map(f=>f.index).join('、')} 集：${task.failed[0].error||'下载失败'}）`);
+  const failedIdxs=taskFailedIndexes(task,req);
+  if(failedIdxs.length){
+   const firstErr=(task.failed&&task.failed.length?String(task.failed[0].error||''):String(task.error||'')).slice(0,80);
+   bits.push(`失败集号：第 ${failedIdxs.join('、')} 集${firstErr?`（${firstErr}）`:''}`);
+  }
   if(task.reused)bits.push('复用了进行中的下载任务');
-  if(task.status==='done')bits.push('已落盘到数据目录 hgweb-downloads/'+(task.title||st.series?.title||'剧名')+'/第N集.mp4');
+  if(task.status==='done'){
+   // 使用任务返回的真实目录名与文件列表（第<集号>集.mp4），不再写死固定文件名。
+   const dir=taskDirLabel(task);
+   const names=taskFileNames(task,req);
+   const filesTxt=names.length?names.join('、'):'（任务未返回文件名，请查看数据目录）';
+   bits.push(`已落盘到数据目录 hgweb-downloads/${dir}/${filesTxt}`);
+  }
   const type=task.status==='done'?'ok':task.status==='error'?'error':'';
   setNotice('tgTaskMsg',bits.join('；'),type);
  }
@@ -662,6 +1069,7 @@
   if(st.jobRunning)return setNotice('tgTaskMsg','剧本解析进行中，请等待完成后再下载。','error');
   if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end<start)return setNotice('tgTaskMsg','起止集号无效。','error');
   clearInterval(st.taskTimer);st.taskTimer=null;st._taskErr=0;
+  st.dlReq={start,end};
   st.taskRunning=true;updateControls();
   showJobActions([]);
   setNotice('tgTaskMsg',`正在创建下载任务：${label||`第 ${start}–${end} 集`}…`,'');
@@ -810,10 +1218,15 @@
   const v=st.els.video;if(!v)return;
   v.addEventListener('loadstart',()=>{
    if(!st.ep||!v.getAttribute('src'))return;
+   if(st.playState==='bvc2'||st.playState==='error')return;
    setNotice('tgPlayMsg','正在加载片源：首次播放需本机下载并解密该集，可能需要数十秒，请稍候…','');
   });
   v.addEventListener('play',()=>{if(st.danmaku.length)startDanmakuTimer();tickDanmaku(true)});
-  v.addEventListener('playing',()=>{setNotice('tgPlayMsg','');if(st.danmaku.length){startDanmakuTimer();tickDanmaku(true)}});
+  v.addEventListener('playing',()=>{
+   if(st.playState==='bvc2'||st.playState==='error')return;
+   st.playState='playing';setNotice('tgPlayMsg','');setPlayActions(false);
+   if(st.danmaku.length){startDanmakuTimer();tickDanmaku(true)}
+  });
   v.addEventListener('pause',()=>{stopDanmakuTimer()});
   v.addEventListener('ended',()=>{
    stopDanmakuTimer();
@@ -839,10 +1252,16 @@
   v.addEventListener('error',()=>{
    if(!st.ep)return;
    if(!v.getAttribute('src'))return;
-   const code=v.error&&v.error.code;
-   setNotice('tgPlayMsg',`播放失败${code?'（错误码 '+code+'）':''}：该集片源可能暂不可用，或编码无法被浏览器直接解码。可稍后重试，或点「下载本集」后使用本地播放器打开。`,'error');
+   if(st.playState==='bvc2')return;
+   const ep=st.ep;const seq=st.playSeq;const code=v.error&&v.error.code;
+   st.playState='error';
+   // 优先上游/预检 detail/BVC2 文案；否则给更准确的 HEVC/BVC2 兼容性提示，并保留下载+重试。
+   showPlaybackFailure(ep,seq,code);
   });
-  v.addEventListener('loadedmetadata',()=>{setNotice('tgPlayMsg','');tickDanmaku(true)});
+  v.addEventListener('loadedmetadata',()=>{
+   if(st.playState==='bvc2'||st.playState==='error')return;
+   st.playState='ready';setNotice('tgPlayMsg','');tickDanmaku(true);
+  });
  }
 
  function bindEvents(){
@@ -863,11 +1282,32 @@
    startDownload(r.start,r.end,`第 ${r.start}–${r.end} 集`);
   });
   e.parseBtn.addEventListener('click',startParse);
+  // 播放失败/BVC2 提示旁的「重试播放」与「下载本集」：重试重新预检并加载；下载走同一任务接口。
+  if(e.playRetry)e.playRetry.addEventListener('click',()=>{
+   if(isOfflineBlocked())return;
+   if(!st.ep)return;
+   setNotice('tgPlayMsg','');
+   loadEpisodeMedia(st.ep,{autoplay:true});
+  });
+  if(e.playDownload)e.playDownload.addEventListener('click',()=>{
+   if(isOfflineBlocked())return;
+   if(!st.ep)return setNotice('tgTaskMsg','请先在上方选择一集。','error');
+   startDownload(st.ep.index,st.ep.index,`第 ${st.ep.index} 集`);
+  });
+  if(e.cmMore)e.cmMore.addEventListener('click',()=>{
+   if(st.commentsLoading)return;
+   const next=Math.min((st.commentsPage||1)+1,Number(st.commentsMeta?.maxPages)||2);
+   loadComments(next,{append:true});
+  });
+  if(e.cmRetry)e.cmRetry.addEventListener('click',()=>{
+   const r=st.commentsRetry||{page:1,append:false};
+   loadComments(r.page,{append:!!r.append});
+  });
   bindVideo();
 
   // 离线开关联动（index.html 的 #offline 可能由内联脚本初始化为已勾选）
   const off=byId('offline');
-  if(off)off.addEventListener('change',()=>{updateMode();updateControls();if(offlineNow())setNotice('tgListMsg','已切换为页面离线：红果剧场联网功能已停用，关闭「页面离线」后可继续。','');else setNotice('tgListMsg','已关闭页面离线：可搜索、播放、下载与解析。','')});
+  if(off)off.addEventListener('change',()=>{updateMode();updateControls();if(offlineNow())setNotice('tgListMsg','已切换为页面离线：红果剧场联网功能已停用，关闭「页面离线」后可继续。','');else setNotice('tgListMsg','已关闭页面离线：可搜索、播放、下载、弹幕、评论与解析。','')});
 
   // 离开剧场时隐藏本页并停掉浮层计时；视频暂停，避免切换页面后继续出声。
   const away=['tabRadar','tabStudio','tabBook','tabLibrary','tabInsight','tabGuide'];
@@ -906,7 +1346,7 @@
   bindEvents();
   updateMode();updateControls();
   // 初始空态
-  const hint=el('p','输入剧名搜索，或点上方「热门榜 / 推荐榜 / 最新榜」浏览。选择剧集后可播放、看弹幕、下载本集，并把下载视频在本机转写成剧本。','empty tempty');
+  const hint=el('p','输入剧名搜索，或点上方「热门榜 / 推荐榜 / 最新榜」浏览。选择剧集后可播放、看弹幕与剧集评论、下载本集，并把下载视频在本机转写成剧本。','empty tempty');
   st.els.list.append(hint);
   // 绑定导航按钮：不覆盖 lead 的处理器，用 addEventListener 叠加；再确保剧场露出。
   const tt=byId('tabTheater');

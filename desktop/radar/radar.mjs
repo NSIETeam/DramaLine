@@ -66,8 +66,10 @@ export function store(path){
   }
   for(const r of rows){r.intraday=intraday.get(r.id)??[];r.archive=get('archive',r.id)?.entries??[];r.archiveDelta=changes(r.archive);}
   for(const r of watches)r.intraday=db.prepare('SELECT at,heat FROM watched WHERE id=? AND d=? ORDER BY at').all(r.id,today??'').map(p=>({time:clock(p.at),heat:p.heat}));
+  // 公开档案只汇总当前仍在榜的剧目（archiveTopics / archiveDigest 同源）。
+  const current=rows.filter(r=>r.onChart);
   const byDate=new Map();
-  for(const r of rows)for(const p of r.archive??[]){if(!byDate.has(p.date))byDate.set(p.date,new Map());byDate.get(p.date).set(r.id,{title:r.title,heat:p.heat})}
+  for(const r of current)for(const p of r.archive??[]){if(!byDate.has(p.date))byDate.set(p.date,new Map());byDate.get(p.date).set(r.id,{title:r.title,heat:p.heat})}
   const aDates=[...byDate.keys()].sort(),archiveDigest=[];
   for(let i=1;i<aDates.length;i++){
    if(deltaDays(aDates[i],aDates[i-1])!==1)continue;
@@ -76,10 +78,28 @@ export function store(path){
    if(movers.length>=2)archiveDigest.push({date:aDates[i],movers,sample:comparable.length});
   }
   archiveDigest.reverse();
-  const archTopics=new Map();
-  for(const r of rows)for(const p of r.archive??[]){const m=archTopics.get(r.topic)??new Map();m.set(p.date,(m.get(p.date)??0)+p.heat);archTopics.set(r.topic,m)}
-  const archiveTopics=[...archTopics].map(([name,m])=>{const hist=[...m].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).map(([date,heat])=>({date,heat}));return {name,history:hist,last:hist.at(-1)?.heat??0,samples:hist.length}}).filter(t=>t.history.length).sort((a,b)=>b.last-a.last);
-  return {at,samplesToday:points.length,days:history.length,digest,archiveDigest,topics:overview,archiveTopics,rows,watches,reports:all('report').map(({id,title})=>({id,title})),warning:warnings.join(' ')};
+  // 逐日覆盖剧数不同（历史观测从 1 部逐步补录到 20+ 部），因此公开档案不能把
+  // 原始热度和当“占比”或直接当趋势。每个题材历史点同时给出：
+  //   n    当日该题材有档案的剧数；
+  //   avg  当日原始热度和 ÷ n（每部已补录剧平均热度，跨日可比性优于热度和，但仍受覆盖影响）；
+  //   share 当日该题材热度和 ÷ 当日全部已补录剧热度和（样本内份额，仅作参考/核对）；
+  // 顶层给出题材数、有档案剧数、当日覆盖与逐日覆盖范围，供 UI 如实标注样本。
+  const archTopics=new Map(),dayStats=new Map();
+  for(const r of current)for(const p of r.archive??[]){
+   const m=archTopics.get(r.topic)??new Map();const e=m.get(p.date)??{heat:0,n:0};e.heat+=p.heat;e.n++;m.set(p.date,e);archTopics.set(r.topic,m);
+   const ds=dayStats.get(p.date)??{heat:0,n:0};ds.heat+=p.heat;ds.n++;dayStats.set(p.date,ds);
+  }
+  const archiveTopics=[...archTopics].map(([name,m])=>{
+   const hist=[...m].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).map(([date,e])=>{const total=dayStats.get(date)?.heat??0;return {date,heat:e.heat,n:e.n,avg:e.n?e.heat/e.n:null,share:total?e.heat/total:0}});
+   return {name,history:hist,last:hist.at(-1)?.heat??0,samples:hist.length};
+  }).filter(t=>t.history.length).sort((a,b)=>b.last-a.last);
+  const dayCounts=[...dayStats.values()].map(d=>d.n).filter(n=>n>0);
+  const daySampleRange=dayCounts.length?[Math.min(...dayCounts),Math.max(...dayCounts)]:[0,0];
+  const dramaCount=current.filter(r=>(r.archive??[]).length>0).length;
+  const todayDramas=today?dayStats.get(today)?.n??0:0;
+  return {at,samplesToday:points.length,days:history.length,digest,archiveDigest,topics:overview,archiveTopics,
+   dramaCount,todayDramas,daySampleRange,topicsWithHistory:archiveTopics.length,
+   rows,watches,reports:all('report').map(({id,title})=>({id,title})),warning:warnings.join(' ')};
  }
  return {db,get,put,all,add,state};
 }

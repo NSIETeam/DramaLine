@@ -1,7 +1,16 @@
 // model.mjs — 全平台唯一模型配置与 OpenAI 兼容调用（Node 24，零依赖）
 // 配置存储：s.put('setting', 'model', {baseUrl, model, apiKey, temperature?})
 // 读取顺序：运行时配置（store）优先，其次环境变量 RADAR_MODEL_BASE_URL / RADAR_MODEL_API_KEY / RADAR_MODEL_NAME。
-// 安全口径：getConfig / 接口响应绝不回显 apiKey；错误信息不携带 key；所有文本只作为数据发送。
+// 安全口径：
+//  - getConfig / 接口响应绝不回显 apiKey；错误信息不携带 key；所有文本只作为数据发送。
+//  - 更换模型接口地址（baseUrl 的 origin=协议+主机+端口 变化）时，必须重新填写 API Key（或 __CLEAR__ 清空），
+//    否则拒绝保存，避免把已存 Key 发往新地址。
+//  - 云元数据地址/主机名（169.254.169.254、metadata.google.internal 等）在桌面版与在线版一律拒绝。
+//  - 在线版（RADAR_ONLINE=1）仅允许 https:// 公网地址；拒绝 localhost/回环/私网/链路本地/保留地址，
+//    并在保存、chat、testModel 时做 DNS 解析后校验（解析失败拒绝）。桌面版允许 localhost/私网（本地 Ollama 等）。
+import {BlockList, isIP} from 'node:net';
+import {lookup as dnsLookup} from 'node:dns/promises';
+
 export const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1';
 export const DEFAULT_MODEL = 'deepseek-chat';
 export const DEFAULT_TEMPERATURE = 0.7;
@@ -95,7 +104,181 @@ export function normalizeBaseUrl(raw) {
   return v.replace(/\/+$/, '');
 }
 
+// ---------- 接口地址安全校验（SSRF / Key 外送防护） ----------
+const isOnline = () => process.env.RADAR_ONLINE === '1';
+
+// 内网/回环/链路本地/保留地址段（在线版拒绝；桌面版只拒绝云元数据地址，允许 localhost/私网）
+const PRIVATE_V4 = new BlockList();
+for (const [net, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+]) {
+  try { PRIVATE_V4.addSubnet(net, prefix, 'ipv4'); } catch { /* 忽略非法段 */ }
+}
+const PRIVATE_V6 = new BlockList();
+for (const [net, prefix] of [
+  ['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
+  ['2001:db8::', 32], ['64:ff9b::', 96], ['2002::', 16],
+]) {
+  try { PRIVATE_V6.addSubnet(net, prefix, 'ipv6'); } catch { /* 忽略非法段 */ }
+}
+// 云元数据地址/主机名：桌面版与在线版一律拒绝
+const METADATA_IPS = ['169.254.169.254', '169.254.169.253', '100.100.100.200', 'fd00:ec2::254'];
+const METADATA_HOSTNAMES = ['metadata.google.internal', 'metadata.goog', 'metadata', 'instance-data', 'metadata.azure.internal', 'metadata.tencentyun.com', 'metadata.aws.internal'];
+const METADATA_HOST_RE = /^(?:metadata|instance-data)(?:\.|$)/i;
+const LOCAL_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback']);
+const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.localdomain', '.lan', '.home.arpa'];
+
+function endpointError(message) {
+  const e = new Error(message);
+  e.friendly = true;
+  return e;
+}
+
+function normHostname(h) {
+  return String(h ?? '').trim().toLowerCase().replace(/\.+$/, '');
+}
+
+// URL.hostname 对 IPv6 带方括号；去掉后再交给 isIP
+function stripBrackets(h) {
+  const s = String(h ?? '');
+  return s.startsWith('[') && s.endsWith(']') ? s.slice(1, -1) : s;
+}
+
+// IPv4-mapped IPv6（::ffff:127.0.0.1 / ::ffff:7f00:1）还原成 IPv4 再校验
+function unmapV4(ip) {
+  const s = String(ip ?? '').toLowerCase();
+  let m = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (m) return m[1];
+  m = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(s);
+  if (m) {
+    const hi = parseInt(m[1], 16);
+    const lo = parseInt(m[2], 16);
+    return [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.');
+  }
+  return '';
+}
+
+function isMetadataIp(ip) {
+  let a = String(ip ?? '').toLowerCase();
+  const mapped = unmapV4(a);
+  if (mapped) a = mapped;
+  return METADATA_IPS.includes(a);
+}
+
+function isBlockedPrivateIp(ip) {
+  let a = String(ip ?? '').trim();
+  const mapped = unmapV4(a);
+  if (mapped) a = mapped;
+  const v = isIP(a);
+  if (v === 4) return PRIVATE_V4.check(a, 'ipv4');
+  if (v === 6) return PRIVATE_V6.check(a, 'ipv6');
+  return false;
+}
+
+function isMetadataHostname(host) {
+  return METADATA_HOSTNAMES.includes(host) || METADATA_HOST_RE.test(host);
+}
+
+function isLocalHostname(host) {
+  if (LOCAL_HOSTNAMES.has(host)) return true;
+  return LOCAL_SUFFIXES.some((suf) => host.endsWith(suf));
+}
+
+function originOf(raw) {
+  try {
+    const u = new URL(String(raw ?? ''));
+    return u.origin && u.origin !== 'null' ? u.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+// 同步校验（保存配置时用；也用于 chat/testModel 在 DNS 之前的第一道校验）：
+//  - 云元数据地址/主机名始终拒绝；
+//  - 在线版（RADAR_ONLINE=1）仅允许 https://，拒绝 localhost/回环/私网/链路本地/保留地址；
+//  - 桌面版允许 localhost/私网与 http://（本地 Ollama 等），但元数据地址/主机名仍拒绝。
+export function validateEndpointSync(raw, options = {}) {
+  const online = options && typeof options === 'object' && options.online !== undefined ? !!options.online : isOnline();
+  const baseUrl = normalizeBaseUrl(raw);
+  let u;
+  try {
+    u = new URL(baseUrl);
+  } catch {
+    throw endpointError('接口地址格式不正确，请填写 http/https URL 或本机地址');
+  }
+  const host = normHostname(stripBrackets(u.hostname || ''));
+  if (!host) throw endpointError('接口地址缺少主机名');
+  const ipVersion = isIP(host);
+  const isIp = ipVersion !== 0;
+  if (isMetadataHostname(host)) throw endpointError(`接口地址指向云元数据主机名（${host}），已拒绝`);
+  if (isIp) {
+    if (isMetadataIp(host)) throw endpointError(`接口地址指向云元数据地址（${host}），已拒绝`);
+    if (online) {
+      if (u.protocol !== 'https:') throw endpointError('在线版仅允许 https:// 模型接口地址，请改用 https 地址（如 https://api.deepseek.com/v1）');
+      if (isBlockedPrivateIp(host)) throw endpointError(`在线版不允许本机/内网/链路本地地址（${host}），已拒绝`);
+    }
+  } else if (online) {
+    if (u.protocol !== 'https:') throw endpointError('在线版仅允许 https:// 模型接口地址，请改用 https 地址（如 https://api.deepseek.com/v1）');
+    if (isLocalHostname(host)) throw endpointError(`在线版不允许本机/内网主机名（${host}），请使用公网 https 地址`);
+  }
+  return {baseUrl, protocol: u.protocol, hostname: host, isIP: isIp, ipVersion, online};
+}
+
+// DNS 结果短期缓存（仅对默认解析器生效；注入 lookup 的测试不走缓存）
+const dnsCache = new Map();
+const DNS_CACHE_TTL_MS = 30000;
+const DNS_TIMEOUT_MS = 1200;
+
+async function resolveHostAddresses(host, lookup) {
+  const useCache = lookup === dnsLookup;
+  const now = Date.now();
+  if (useCache) {
+    const hit = dnsCache.get(host);
+    if (hit && hit.expires > now) return hit.addrs;
+  }
+  let raw;
+  try {
+    raw = await Promise.race([
+      Promise.resolve().then(() => lookup(host, {all: true, verbatim: true})),
+      new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), DNS_TIMEOUT_MS);
+        if (typeof t.unref === 'function') t.unref();
+      }),
+    ]);
+  } catch {
+    raw = null;
+  }
+  const addrs = (Array.isArray(raw) ? raw : raw ? [raw] : [])
+    .map((x) => (typeof x === 'string' ? x : String(x?.address ?? '')))
+    .filter(Boolean);
+  if (useCache && addrs.length) dnsCache.set(host, {expires: now + DNS_CACHE_TTL_MS, addrs});
+  return addrs;
+}
+
+// 异步校验：先做同步校验，再对域名做 DNS 解析后校验（在线版解析失败拒绝；桌面版解析失败放行但元数据地址仍拒绝）。
+// 说明：解析与 fetch 之间仍存在 DNS rebinding 的理论窗口，本实现按「保存/调用前解析校验」降低风险。
+export async function validateEndpoint(raw, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const online = opts.online !== undefined ? !!opts.online : isOnline();
+  const info = validateEndpointSync(raw, {online});
+  if (info.isIP) return {...info, addresses: [info.hostname]};
+  const lookup = typeof opts.lookup === 'function' ? opts.lookup : dnsLookup;
+  const addrs = await resolveHostAddresses(info.hostname, lookup);
+  if (!addrs.length) {
+    if (online) throw endpointError(`接口域名解析失败（${info.hostname}），无法确认是否为公网地址，已拒绝`);
+    return {...info, addresses: []};
+  }
+  for (const addr of addrs) {
+    if (isMetadataIp(addr)) throw endpointError(`接口域名解析到云元数据地址（${addr}），已拒绝`);
+    if (online && isBlockedPrivateIp(addr)) throw endpointError(`接口域名解析到本机/内网地址（${addr}），在线版不允许`);
+  }
+  return {...info, addresses: addrs};
+}
+
 // 保存配置；校验失败抛中文短句。apiKey 为空/省略保留旧值，传 __CLEAR__ 清空。
+// 安全：baseUrl 的 origin（协议+主机+端口）变化时，必须提供新 API Key 或 __CLEAR__，否则拒绝沿用旧 Key。
 // 返回保存后的 getConfig(s)（不含 apiKey）。
 export function saveConfig(s, cfg) {
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw Error('配置格式错误');
@@ -104,6 +287,8 @@ export function saveConfig(s, cfg) {
 
   if (typeof cfg.baseUrl !== 'string') throw Error('接口地址需为 http/https 地址或本机地址');
   const baseUrl = normalizeBaseUrl(cfg.baseUrl);
+  // 静态安全校验：在线版仅 https + 公网；元数据地址/主机名始终拒绝（域名 DNS 解析校验在 POST 路由与 chat/testModel 中做）
+  validateEndpointSync(baseUrl);
 
   if (typeof cfg.model !== 'string' || !cfg.model.trim()) throw Error('模型名称不能为空');
   const model = cfg.model.trim();
@@ -111,19 +296,29 @@ export function saveConfig(s, cfg) {
 
   const next = {baseUrl, model};
 
-  // apiKey：'__CLEAR__' 清空；空/省略保留旧值；其余视为新 key
+  // apiKey：'__CLEAR__' 清空；空/省略沿用旧值（仅允许同 origin）；其余视为新 key
   if (cfg.apiKey !== undefined && cfg.apiKey !== null && typeof cfg.apiKey !== 'string') throw Error('API Key 格式错误');
   const keyIn = typeof cfg.apiKey === 'string' ? cfg.apiKey.trim() : '';
-  if (keyIn === CLEAR_KEY) {
+  const clearing = keyIn === CLEAR_KEY;
+  const newKey = keyIn && !clearing ? keyIn : '';
+  if (newKey) {
+    if (newKey.length > MAX_HEADER_KEY) throw Error('API Key 过长');
+    if (/\s/.test(newKey)) throw Error('API Key 不能包含空白字符');
+  }
+  // 新旧 baseUrl 的 origin（协议+主机+端口）是否相同；旧有效 Key 可能来自运行时配置或环境变量
+  const effOld = effective(s);
+  const newOrigin = originOf(baseUrl);
+  const oldOrigin = originOf(effOld.baseUrl);
+  const sameOrigin = newOrigin && oldOrigin ? newOrigin === oldOrigin : effOld.baseUrl === baseUrl;
+  if (clearing) {
     next.apiKey = '';
-  } else if (keyIn) {
-    if (keyIn.length > MAX_HEADER_KEY) throw Error('API Key 过长');
-    if (/\s/.test(keyIn)) throw Error('API Key 不能包含空白字符');
-    next.apiKey = keyIn;
-  } else if (own(old, 'apiKey')) {
-    next.apiKey = typeof old.apiKey === 'string' ? old.apiKey : '';
+  } else if (newKey) {
+    next.apiKey = newKey;
   } else {
-    next.apiKey = '';
+    if (!sameOrigin && effOld.apiKey) {
+      throw Error('更换模型接口地址时请重新填写 API Key，避免把已存 Key 发往新地址（如只想清空旧 Key，请点「清除已存 Key」）');
+    }
+    next.apiKey = own(old, 'apiKey') ? (typeof old.apiKey === 'string' ? old.apiKey : '') : '';
   }
 
   // temperature：省略/空保留旧值；0–2 之间有效
@@ -208,7 +403,14 @@ export async function chat(s, messages, options = {}) {
 
   const fetchFn = globalThis.fetch;
   if (typeof fetchFn !== 'function') throw friendlyError('当前环境不支持网络请求，无法调用模型', 'NO_FETCH');
-  const url = `${eff.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  // 每次调用都校验接口地址（在线版 https + 公网 + DNS 解析；元数据/内网/回环按规则拒绝），避免跳过保存直接触发 SSRF/Key 外送
+  let endpoint;
+  try {
+    endpoint = await validateEndpoint(eff.baseUrl);
+  } catch (e) {
+    throw friendlyError(scrub(e?.message || '模型接口地址不合规，请检查模型配置', eff.apiKey), 'ENDPOINT');
+  }
+  const url = `${endpoint.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   const payload = {model: eff.model, messages: msgs, temperature, max_tokens: maxTokens};
 
   const ctrl = new AbortController();
@@ -317,7 +519,10 @@ export function createModel({s} = {}) {
           if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('请求格式错误', 400);
           let saved;
           try {
-            saved = saveConfig(s, data);
+            // 保存前做完整校验：先规范化 URL，再静态 + DNS 解析校验（在线版解析失败/解析到内网即拒绝）
+            const normalized = normalizeBaseUrl(data.baseUrl);
+            await validateEndpoint(normalized);
+            saved = saveConfig(s, {...data, baseUrl: normalized});
           } catch (e) {
             return fail(e?.message || '保存失败，请检查配置', 400);
           }

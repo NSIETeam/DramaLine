@@ -51,14 +51,27 @@ const server=http.createServer(async(req,res)=>{
    if(!/^[a-f0-9-]{36}\.mp4$/.test(file))return fail('文件无效',400);
    const path=join(dir,file);const stat=await import('node:fs/promises').then(m=>m.stat(path)).catch(()=>null);
    if(!stat)return fail('文件不存在',404);
-   const range=req.headers.range;
-   if(range){const m=/^bytes=(\d*)-(\d*)$/.exec(range);if(!m)return fail('范围无效',416);
-    let start=m[1]?+m[1]:0,end=m[2]?Math.min(+m[2],stat.size-1):stat.size-1;
-    if(start>end||start<0)return fail('范围无效',416);
-    res.writeHead(206,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Range':`bytes ${start}-${end}/${stat.size}`,'Content-Length':end-start+1});
+   const size=stat.size,range=req.headers.range;
+   const badRange=()=>{res.setHeader('Content-Range',`bytes */${size}`);return fail('范围无效',416)};
+   if(range){
+    // RFC 7233 单段 Range：bytes=start-end / bytes=start- / bytes=-suffix；多段、空范围、start>end、越界一律 416。
+    const m=/^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if(!m||(!m[1]&&!m[2])||size<=0)return badRange();
+    let start,end;
+    if(!m[1]){ // 后缀区间：取末尾 N 字节（N 大于文件长度时返回整个文件），N<=0 不可满足。
+     const suffix=Number(m[2]);
+     if(!Number.isFinite(suffix)||suffix<=0)return badRange();
+     start=Math.max(0,size-suffix);end=size-1;
+    }else{
+     const s=Number(m[1]),e=m[2]?Number(m[2]):size-1;
+     if(!Number.isSafeInteger(s)||s>=size||!Number.isFinite(e)||s>e)return badRange();
+     start=s;end=Math.min(e,size-1);
+    }
+    if(start<0||start>end||end>=size)return badRange();
+    res.writeHead(206,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Range':`bytes ${start}-${end}/${size}`,'Content-Length':end-start+1});
     return (await import('node:fs')).createReadStream(path,{start,end}).pipe(res);
    }
-   res.writeHead(200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':stat.size});
+   res.writeHead(200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':size});
    return (await import('node:fs')).createReadStream(path).pipe(res);
   }
   if(p==='/api/extract'){
@@ -99,14 +112,12 @@ const server=http.createServer(async(req,res)=>{
    let o;try{o=JSON.parse((await body(8192)).toString()||'{}')}catch{return fail('请求格式错误')}
    if(!s.get('note',String(o.id??'')))return fail('批注不存在');s.db.prepare("DELETE FROM docs WHERE kind='note' AND k=?").run(String(o.id));return send({deleted:true});
   }
-  if(p==='/api/check/rules')return send({rules:[
-   {rule:'B1',level:'blocking',name:'空内容'},{rule:'B2',level:'blocking',name:'重复场号'},
-   {rule:'B3',level:'blocking',name:'场号乱序'},{rule:'B4',level:'blocking',name:'时间轴乱序'},
-   {rule:'W1',level:'warning',name:'疑似错名（编辑距离 1）'},{rule:'W2',level:'warning',name:'相邻重复台词'},
-   {rule:'W3',level:'warning',name:'占位符'},{rule:'W4',level:'warning',name:'单场时长超 120 秒'},
-   {rule:'W5',level:'warning',name:'自定义禁用词'},{rule:'W6',level:'warning',name:'台词单句超 30 字'},
-   {rule:'W7',level:'warning',name:'单集字数出界（按口径）'},{rule:'W8',level:'warning',name:'疑似书面腔／AI 腔'}],
-   bands:[{id:'',name:'不查单集字数'},{id:'outline',name:'提纲口径 · 每集不少于 100 字'},{id:'draft',name:'正文口径 · 每集 800–1200 字'}]});
+  if(p==='/api/check/rules'){
+   const {CHECK_RULES}=await import('./check.mjs');
+   return send({rules:CHECK_RULES,
+    bands:[{id:'',name:'不查单集字数'},{id:'outline',name:'提纲口径 · 每集不少于 100 字（可见汉字，与检查纠正同源）'},{id:'draft',name:'正文口径 · 每集 800–1200 字（可见汉字，与检查纠正同源）'}],
+    w7Note:'单集字数口径：按「第N集」分集（无「第N集」时按场头「场 X-Y」的 X 归集）；每集字数=对白+动作/叙述+集内正文行的可见汉字（不含标点、空白、场头行、集标题行、说话人前缀与标记；「第1集：正文」冒号后的内容计入）。与「检查纠正」同一算法。'});
+  }
   if(p==='/api/check'){
    let o;try{o=JSON.parse((await body(2*1024*1024)).toString()||'{}')}catch{return fail('请求格式错误')}
    let text=String(o.text??''),target={kind:'text'};

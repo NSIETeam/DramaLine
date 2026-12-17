@@ -2,20 +2,30 @@
 // 运行：cd 红果研究台 && ../radar-toolchain/node --test theater.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {join, resolve, isAbsolute, sep} from 'node:path';
+import {join, resolve, isAbsolute, sep, dirname} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, mkdir, stat, writeFile, chmod} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {createRequire} from 'node:module';
 
 import {
  normalizeSeriesItem,normalizeSearch,normalizeRank,normalizeEpisodes,normalizeTask,
  planParseRange,buildPeaks,buildEpisodeReport,buildSrt,formatTimecode,formatClock,
  mapExtractFailure,collectDanmaku,sanitizeDirName,episodeFilePath,
  appReusable,buildHgwebSpawnSpec,buildHgwebEnv,createTheater,
+ decodeCommentText,normalizeCommentItem,normalizeCommentPage,collectComments,
+ loadCommentSigner,validateCommentRequest,
+ codecDisplayName,describeVideoSource,describePlaybackFailure,videoUrlUsable,
+ BVC2_PLAYBACK_NOTICE,PLAYBACK_HINT_TEXT,PLAYBACK_FALLBACK_HINT,
+ shouldCopyHgwebPath,hardenKeyFile,hardenDataPerms,
 } from './theater.mjs';
 import {
  resolveExtractPaths,decodeAudio,parseWav,wavHeader,ENV_ERROR,SPEECH_PY,
 } from './extract.mjs';
 import {checkScript} from './check.mjs';
+
+const SID='7716027118269778969';
+const EP='7716029213534325784';
 
 // ==================== 1. 任务归一化 ====================
 
@@ -29,10 +39,17 @@ test('normalizeTask：running/done/failed 归一化、进度与失败集号',()=
  assert.equal(running.progress,1/3);
  assert.equal(running.error,'');
 
- const partial=normalizeTask({task:{id:'dl_2',series_id:'7716',total:3,done:2,status:'done',failed:[{index:2,error:'网络超时',retries:1}]}});
+ const partial=normalizeTask({task:{id:'dl_2',series_id:'7716',total:3,done:2,status:'done',files:[{index:1,size:100},{index:3,size:300},{index:0,size:9}],failed:[{index:2,error:'网络超时',retries:1}]}});
  assert.equal(partial.status,'done');
  assert.deepEqual(partial.failed,[{index:2,error:'网络超时',retries:1}]);
+ assert.deepEqual(partial.files,[{index:1,size:100},{index:3,size:300}]); // 真实落盘分集（供 UI 显示第N集.mp4）
  assert.match(partial.error,/第 2 集下载失败/);
+
+ // 单集失败（hgweb snapshot: status=failed, failed 有集号）→ error 必须带真实失败集号
+ const singleFailed=normalizeTask({id:'dl_4',series_id:'7716',total:1,done:0,status:'failed',files:[],failed:[{index:2,error:'无直链'}]});
+ assert.equal(singleFailed.status,'error');
+ assert.match(singleFailed.error,/第 2 集下载失败/);
+ assert.deepEqual(singleFailed.files,[]);
 
  const failed=normalizeTask({id:'dl_3',series_id:'7716',total:2,done:0,status:'failed',error:'取不到直链',failed:[]});
  assert.equal(failed.status,'error');
@@ -252,6 +269,126 @@ test('collectDanmaku：按 cursor 翻页、去重、排序，4 页/360 条封顶
  await assert.rejects(()=>collectDanmaku({client:{async listDanmaku(){throw Error('boom')}},seriesId:'S1',episodeId:'V1'}),/boom/);
 });
 
+// ==================== 5.5 剧集评论列表（纯函数 + 签名器适配，全部离线） ====================
+
+const rawComment=(id,text,extra={})=>({
+ comment:{
+  comment_id:id,
+  common:{content:{text},create_timestamp:1796887955,user_info:{base_info:{user_name:extra.user??('用户'+id)}}},
+  stat:{digg_count:extra.likes??0,reply_count:extra.replies??0},
+ },
+});
+
+test('decodeCommentText/normalizeCommentItem：解码实体、保留换行、字段映射与非法条目',()=>{
+ assert.equal(decodeCommentText('张旋&amp;黄云云 &lt;3 &#39;x&#x1F600; &#128512;'),"张旋&黄云云 <3 'x😀 😀");
+ assert.equal(decodeCommentText('a\u0000b\n\n\n\nc'),'a b\n\nc');
+ assert.equal(decodeCommentText('  x  y  '),'x y');
+ assert.equal(decodeCommentText('x'.repeat(5),3),'xxx…');
+ assert.equal(decodeCommentText(null),'');
+ // 未识别的实体原样保留，避免误删文本
+ assert.equal(decodeCommentText('a&unknown;b'),'a&unknown;b');
+
+ const it=normalizeCommentItem(rawComment('7717545518994801433','张旋&amp;黄云云\n先婚后爱',{likes:'232',user:' 李杨 '}));
+ assert.deepEqual(it,{id:'7717545518994801433',text:'张旋&黄云云\n先婚后爱',likes:232,time:'2026-12-10T07:32:35.000Z',user:'李杨'});
+ // user 缺省时省略；likes 非法回落 0；空 id/空文本丢弃
+ const noUser=normalizeCommentItem({comment:{comment_id:'1',common:{content:{text:'无用户'}},stat:{digg_count:'x'}}});
+ assert.deepEqual(noUser,{id:'1',text:'无用户',likes:0,time:''});
+ assert.equal('user' in noUser,false);
+ assert.equal(normalizeCommentItem({comment:{comment_id:'',common:{content:{text:'x'}}}}),null);
+ assert.equal(normalizeCommentItem({comment:{comment_id:'1',common:{content:{text:'  '}}}}),null);
+ assert.equal(normalizeCommentItem({comment:{comment_id:'1',common:{content:{text:'',image_data_list:{}}}}}),null);
+ assert.equal(normalizeCommentItem(null),null);
+});
+
+test('normalizeCommentPage：解析 data_list/common_list_info，跳过坏条目并保留 total/cursor',()=>{
+ const page=normalizeCommentPage({code:0,data:{
+  common_list_info:{total:397,has_more:true,cursor:'{"session_id":"s","offset":50}'},
+  data_list:[rawComment('1','甲',{likes:2}),{comment:{comment_id:'2',common:{content:{text:''}}}},rawComment('3','乙')],
+ }});
+ assert.deepEqual(page.items.map(x=>x.id),['1','3']);
+ assert.equal(page.items[0].likes,2);
+ assert.equal(page.total,397);
+ assert.equal(page.hasMore,true);
+ assert.equal(page.cursor,'{"session_id":"s","offset":50}');
+ // 缺字段/异常响应：安全空页，不抛错
+ assert.deepEqual(normalizeCommentPage(null),{items:[],total:null,hasMore:false,cursor:''});
+ assert.deepEqual(normalizeCommentPage({data:{common_list_info:{total:'x',has_more:1,cursor:null},data_list:'bad'}}),{items:[],total:null,hasMore:true,cursor:''});
+});
+
+test('collectComments：按 cursor 翻页、跨页去重、2 页/100 条封顶，partial/loaded 如实标注',async()=>{
+ const mk=pages=>({calls:[],async fetchPage(args){this.calls.push(args);return pages[this.calls.length-1]??{items:[],total:null,hasMore:false,cursor:''}}});
+ // 第 1 页 a/b，第 2 页 b 重复 + c 新增；平台 total=10 且 has_more 仍为真
+ const f1=mk([
+  {items:[{id:'a',text:'A'},{id:'b',text:'B'}],total:10,hasMore:true,cursor:'c1'},
+  {items:[{id:'b',text:'B dup'},{id:'c',text:'C'}],total:10,hasMore:true,cursor:'c2'},
+ ]);
+ const r1=await collectComments({fetchPage:f1.fetchPage.bind(f1),seriesId:'S1',page:2});
+ assert.equal(f1.calls.length,2);
+ assert.deepEqual(f1.calls.map(c=>({cursor:c.cursor,count:c.count,page:c.page})),[{cursor:'',count:50,page:1},{cursor:'c1',count:50,page:2}]);
+ assert.deepEqual(r1.items.map(x=>x.id),['c']); // 仅返回第 2 页新增
+ assert.equal(r1.loaded,3);
+ assert.equal(r1.total,10);
+ assert.equal(r1.partial,true);
+ assert.equal(r1.hasMore,false); // 已到页上限
+ assert.deepEqual(r1.firstPage.items.map(x=>x.id),['a','b']);
+ // 已有第 1 页（缓存）时不再补取第 1 页，直接按游标取第 2 页
+ const f2=mk([{items:[{id:'b',text:'dup'},{id:'c',text:'C'}],total:3,hasMore:false,cursor:'c2'}]);
+ const r2=await collectComments({fetchPage:f2.fetchPage.bind(f2),seriesId:'S1',page:2,firstPage:{items:[{id:'a'},{id:'b'}],total:3,hasMore:true,cursor:'c1'}});
+ assert.equal(f2.calls.length,1);
+ assert.equal(f2.calls[0].cursor,'c1');
+ assert.deepEqual(r2.items.map(x=>x.id),['c']);
+ assert.equal(r2.loaded,3);
+ assert.equal(r2.partial,false); // total=3 且 has_more=false，已采全
+ // 100 条总上限：第 1 页 5 条 + 第 2 页最多 3 条；跨页重复去重
+ const f3=mk([
+  {items:Array.from({length:5},(_,i)=>({id:'p'+i})),total:100,hasMore:true,cursor:'x1'},
+  {items:Array.from({length:5},(_,i)=>({id:'q'+i})),total:100,hasMore:true,cursor:'x2'},
+ ]);
+ const r3=await collectComments({fetchPage:f3.fetchPage.bind(f3),seriesId:'S1',page:2,maxItems:8});
+ assert.equal(f3.calls.length,2);
+ assert.equal(r3.items.length,3);
+ assert.equal(r3.loaded,8);
+ assert.equal(r3.partial,true);
+ // 只有一页且已采全 → partial=false；页数上限 clamp 到 2
+ const f4=mk([{items:[{id:'x'},{id:'y'}],total:2,hasMore:false,cursor:''}]);
+ const r4=await collectComments({fetchPage:f4.fetchPage.bind(f4),seriesId:'S1',page:1});
+ assert.equal(r4.items.length,2);
+ assert.equal(r4.loaded,2);
+ assert.equal(r4.partial,false);
+ assert.equal(r4.hasMore,false);
+ const f5=mk([
+  {items:Array.from({length:2},(_,i)=>({id:'m'+i})),total:7,hasMore:true,cursor:'m1'},
+  {items:Array.from({length:2},(_,i)=>({id:'n'+i})),total:7,hasMore:true,cursor:'m2'},
+ ]);
+ const r5=await collectComments({fetchPage:f5.fetchPage.bind(f5),seriesId:'S1',page:9,maxPages:2});
+ assert.equal(r5.page,2);
+ assert.equal(f5.calls.length,2);
+ assert.equal(r5.hasMore,false);
+ assert.equal(r5.partial,true);
+ // 异常向上抛出，由路由转中文 502
+ await assert.rejects(()=>collectComments({fetchPage:async()=>{throw Error('boom')},seriesId:'S1'}),/boom/);
+ await assert.rejects(()=>collectComments({seriesId:'S1'}),/评论获取器不可用/);
+});
+
+test('loadCommentSigner/validateCommentRequest：内存补挂评论导出、不改 vendor 文件、请求白名单',async()=>{
+ const thl=new URL('./hgweb/server/src/core/thl-sign.js',import.meta.url);
+ const before=await readFile(thl,'utf8');
+ const signer=await loadCommentSigner();
+ assert.equal(typeof signer.buildAccountRequest,'function');
+ assert.equal(await loadCommentSigner(),signer); // 单例
+ // vendor 文件必须保持原样（算法/常量/许可说明均不改写）
+ assert.equal(await readFile(thl,'utf8'),before);
+ // 请求白名单：仅允许签名器产出的 reading.snssdk.com 评论列表 POST 请求
+ const fake={url:'https://reading.snssdk.com/novel/commentapi/comment/list/7716027118269778969/v1/?a=1',method:'POST',body:'{"book_id":"7716027118269778969"}',headers:{}};
+ assert.equal(validateCommentRequest(fake,'7716027118269778969'),fake);
+ assert.throws(()=>validateCommentRequest({...fake,url:fake.url.replace('reading.snssdk.com','evil.example')},'7716027118269778969'),/评论接口地址异常/);
+ assert.throws(()=>validateCommentRequest({...fake,url:fake.url.replace('7716027118269778969','1')},'7716027118269778969'),/评论接口地址异常/);
+ assert.throws(()=>validateCommentRequest({...fake,url:'http://reading.snssdk.com/novel/commentapi/comment/list/7716027118269778969/v1/'},'7716027118269778969'),/评论接口地址异常/);
+ assert.throws(()=>validateCommentRequest({...fake,method:'GET'},'7716027118269778969'),/评论接口方法异常/);
+ assert.throws(()=>validateCommentRequest({...fake,body:'x'.repeat(5000)},'7716027118269778969'),/评论接口请求体异常/);
+ assert.throws(()=>validateCommentRequest(null,'7716027118269778969'),/评论接口请求无效/);
+});
+
 // ==================== 6. 落盘路径 / 目录名 ====================
 
 test('sanitizeDirName 与 episodeFilePath：与 hgweb 下载目录口径一致，防路径越界',()=>{
@@ -448,6 +585,7 @@ test('handle：非 /api/theater 路径返回 false；离线/参数错误给出�
     ['GET','/api/theater/episodes','series_id=7716027118269778969',null],
     ['GET','/api/theater/stream','vid=123',null],
     ['GET','/api/theater/danmaku','series_id=1&episode_id=2',null],
+    ['GET','/api/theater/comments','series_id=7716027118269778969&episode_id=7716029213534325784',null],
     ['POST','/api/theater/download','',{series_id:'7716027118269778969',start:1,end:1}],
     ['POST','/api/theater/parse','',{series_id:'7716027118269778969',start:1,end:1}],
    ]){
@@ -469,7 +607,7 @@ test('handle：非 /api/theater 路径返回 false；离线/参数错误给出�
 
    const badEp=fakeCtx({path:'/api/theater/episodes',query:'series_id=abc'});
    assert.equal(await t.handle(badEp.ctx),true);
-   assert.match(badEp.calls.failed[0].m,/series_id 格式不正确/);
+   assert.match(badEp.calls.failed[0].m,/剧集编号无效/);
 
    const badParse=fakeCtx({method:'POST',path:'/api/theater/parse',body:{series_id:'7716027118269778969',start:3,end:2}});
    assert.equal(await t.handle(badParse.ctx),true);
@@ -479,6 +617,26 @@ test('handle：非 /api/theater 路径返回 false；离线/参数错误给出�
    assert.equal(await t.handle(badImg.ctx),true);
    assert.match(badImg.calls.failed[0].m,/缺少图片地址/);
 
+   // 评论参数校验：全部在触网/加载签名器之前失败（ID 统一 8–30 位纯数字；page 仅 1–2）
+   for(const [query,re] of [
+    ['episode_id=2',/缺少 series_id/],
+    ['series_id=abc',/剧集编号无效/],
+    ['series_id=0',/剧集编号无效/],
+    ['series_id=7716',/剧集编号无效/],
+    [`series_id=${SID}&episode_id=x`,/分集编号无效/],
+    [`series_id=${SID}&episode_id=2`,/分集编号无效/],
+    [`series_id=${SID}&episode_id=..%2F..%2Fx`,/分集编号无效/],
+    [`series_id=${SID}&page=0`,/page 需为 1–2 的整数/],
+    [`series_id=${SID}&page=3`,/page 需为 1–2 的整数/],
+    [`series_id=${SID}&page=abc`,/page 需为 1–2 的整数/],
+   ]){
+    const badCom=fakeCtx({path:'/api/theater/comments',query});
+    assert.equal(await t.handle(badCom.ctx),true,query);
+    assert.equal(badCom.calls.failed.length,1,query);
+    assert.match(badCom.calls.failed[0].m,re,query);
+    assert.equal(badCom.calls.failed[0].st,400,query);
+   }
+
    // 未知子路径 / 方法不对
    const unknown=fakeCtx({path:'/api/theater/nope'});
    assert.equal(await t.handle(unknown.ctx),true);
@@ -486,6 +644,9 @@ test('handle：非 /api/theater 路径返回 false；离线/参数错误给出�
    const wrongMethod=fakeCtx({method:'POST',path:'/api/theater/search'});
    assert.equal(await t.handle(wrongMethod.ctx),true);
    assert.deepEqual(wrongMethod.calls.failed[0],{m:'方法不匹配',st:405});
+   const wrongComments=fakeCtx({method:'POST',path:'/api/theater/comments'});
+   assert.equal(await t.handle(wrongComments.ctx),true);
+   assert.deepEqual(wrongComments.calls.failed[0],{m:'方法不匹配',st:405});
 
    // job 查询读共享存储；未知 id 返回 status:unknown
    const jobCtx=fakeCtx({path:'/api/theater/job',query:'id=nope'});
@@ -493,4 +654,433 @@ test('handle：非 /api/theater 路径返回 false；离线/参数错误给出�
    assert.deepEqual(jobCtx.calls.sent[0],{id:'nope',status:'unknown',steps:[],reportIds:[]});
   }finally{await t.stop()}
  }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+// ==================== 10. 评论路由（注入 mock 采集器，不触网） ====================
+
+test('handle /api/theater/comments：返回契约、10 分钟缓存、第 2 页去重、空态与失败降级',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'theater-comments-'));
+ const SID='7716027118269778969';
+ const EP='7716029213534325784';
+ const mkItem=(id,text,likes=0,user='')=>({id,text,likes,time:'2026-12-10T07:32:35.000Z',...(user?{user}:{})});
+ try{
+  const calls=[];
+  const pages={
+   '':{items:[mkItem('a','甲',2,'甲用户'),mkItem('b','乙')],total:3,hasMore:true,cursor:'c1'},
+   'c1':{items:[mkItem('b','乙重复'),mkItem('c','丙',5,'丙用户')],total:3,hasMore:true,cursor:'c2'},
+  };
+  const s={get:()=>null,put:()=>{}};
+  const t=createTheater({s,dir,commentFetcher:async args=>{calls.push(args);return pages[args.cursor]??{items:[],total:0,hasMore:false,cursor:''}}});
+  try{
+   // 第 1 页：只返回页面；分页参数/上限/口径字段齐全
+   let r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}&episode_id=${EP}`});
+   assert.equal(await t.handle(r.ctx),true);
+   assert.equal(r.calls.failed.length,0);
+   let d=r.calls.sent[0];
+   assert.equal(d.count,2);
+   assert.equal(d.total,3);
+   assert.equal(d.partial,true);
+   assert.equal(d.loaded,2);
+   assert.equal(d.hasMore,true);
+   assert.equal(d.page,1);
+   assert.equal(d.maxPages,2);
+   assert.equal(d.pageSize,50);
+   assert.equal(d.maxItems,100);
+   assert.equal(d.scope,'series');
+   assert.equal(d.series_id,SID);
+   assert.equal(d.episode_id,EP);
+   assert.equal(d.cached,false);
+   assert.ok(d.collectedAt&&!Number.isNaN(Date.parse(d.collectedAt)));
+   assert.deepEqual(d.items.map(x=>x.id),['a','b']);
+   assert.deepEqual(Object.keys(d.items[0]).sort(),['id','likes','text','time','user']);
+   assert.equal(calls.length,1);
+   assert.deepEqual(calls[0],{seriesId:SID,cursor:'',count:50,page:1});
+
+   // 缓存命中：10 分钟内不再请求；episode_id 只是调用上下文，按本次请求回显
+   r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}&episode_id=${EP.replace(/\d$/,'5')}`});
+   assert.equal(await t.handle(r.ctx),true);
+   d=r.calls.sent[0];
+   assert.equal(calls.length,1);
+   assert.equal(d.cached,true);
+   assert.equal(d.episode_id,EP.replace(/\d$/,'5'));
+   assert.deepEqual(d.items.map(x=>x.id),['a','b']);
+
+   // 第 2 页：复用第 1 页缓存游标；与第 1 页按 id 去重，只返回新增的 c
+   r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}&page=2`});
+   assert.equal(await t.handle(r.ctx),true);
+   d=r.calls.sent[0];
+   assert.equal(calls.length,2);
+   assert.deepEqual(calls[1],{seriesId:SID,cursor:'c1',count:50,page:2});
+   assert.equal(d.page,2);
+   assert.equal(d.count,1);
+   assert.equal(d.loaded,3);
+   assert.equal(d.total,3);
+   assert.equal(d.hasMore,false); // 已到 2 页上限
+   assert.equal(d.partial,true); // 平台 has_more 仍为 true，样本非全量
+   assert.deepEqual(d.items.map(x=>x.id),['c']);
+
+   // 第 2 页也缓存
+   r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}&page=2`});
+   assert.equal(await t.handle(r.ctx),true);
+   assert.equal(calls.length,2);
+   assert.equal(r.calls.sent[0].cached,true);
+
+   // 参数校验不触达采集器（合法 19 位 series_id 不应被新增 ID 校验误伤；非法/过短一律 400）
+   for(const [query,re] of [
+    ['episode_id=2',/缺少 series_id/],
+    ['series_id=abc',/剧集编号无效/],
+    ['series_id=0',/剧集编号无效/],
+    ['series_id=7716',/剧集编号无效/],
+    [`series_id=${SID}&episode_id=x`,/分集编号无效/],
+    [`series_id=${SID}&episode_id=2`,/分集编号无效/],
+    [`series_id=${SID}&page=0`,/page 需为 1–2 的整数/],
+    [`series_id=${SID}&page=3`,/page 需为 1–2 的整数/],
+    [`series_id=${SID}&page=abc`,/page 需为 1–2 的整数/],
+   ]){
+    const b=fakeCtx({path:'/api/theater/comments',query});
+    assert.equal(await t.handle(b.ctx),true,query);
+    assert.equal(b.calls.failed.length,1,query);
+    assert.match(b.calls.failed[0].m,re,query);
+    assert.equal(b.calls.failed[0].st,400,query);
+   }
+   assert.equal(calls.length,2);
+  }finally{await t.stop()}
+
+  // 空态：平台 total=0 且无条目属于成功响应，不当作错误
+  const tEmpty=createTheater({s,dir,commentFetcher:async()=>({items:[],total:0,hasMore:false,cursor:''})});
+  try{
+   const r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}`});
+   assert.equal(await tEmpty.handle(r.ctx),true);
+   assert.equal(r.calls.failed.length,0);
+   const d=r.calls.sent[0];
+   assert.equal(d.count,0);
+   assert.equal(d.total,0);
+   assert.equal(d.partial,false);
+   assert.equal(d.hasMore,false);
+   assert.deepEqual(d.items,[]);
+  }finally{await tEmpty.stop()}
+
+  // 失败降级：采集器抛错 → 502 中文提示；不缓存，重试会重新请求；不泄露堆栈
+  const calls2=[];
+  const tFail=createTheater({s,dir,commentFetcher:async args=>{calls2.push(args);throw Error('评论接口网络异常')}});
+  try{
+   const r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}`});
+   assert.equal(await tFail.handle(r.ctx),true);
+   assert.equal(r.calls.failed.length,1);
+   assert.equal(r.calls.failed[0].st,502);
+   assert.match(r.calls.failed[0].m,/评论获取失败，请稍后重试/);
+   assert.match(r.calls.failed[0].m,/评论接口网络异常/);
+   assert.doesNotMatch(r.calls.failed[0].m,/at |Error:/);
+   const r2=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}`});
+   assert.equal(await tFail.handle(r2.ctx),true);
+   assert.equal(r2.calls.failed[0].st,502);
+   assert.equal(calls2.length,2);
+  }finally{await tFail.stop()}
+
+  // 第 2 页没有第 1 页缓存：静默补取第 1 页拿游标与去重上下文，并把第 1 页顺手缓存
+  const calls3=[];
+  const tNoCache=createTheater({s,dir,commentFetcher:async args=>{
+   calls3.push(args);
+   return args.cursor===''?{items:[mkItem('a','甲'),mkItem('b','乙')],total:2,hasMore:true,cursor:'c1'}:{items:[mkItem('b','乙重复'),mkItem('c','丙')],total:2,hasMore:false,cursor:'c2'};
+  }});
+  try{
+   const r=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}&page=2`});
+   assert.equal(await tNoCache.handle(r.ctx),true);
+   assert.equal(r.calls.failed.length,0);
+   assert.equal(calls3.length,2);
+   assert.deepEqual(calls3.map(c=>({cursor:c.cursor,page:c.page})),[{cursor:'',page:1},{cursor:'c1',page:2}]);
+   const d=r.calls.sent[0];
+   assert.equal(d.page,2);
+   assert.equal(d.count,1);
+   assert.equal(d.loaded,3);
+   assert.deepEqual(d.items.map(x=>x.id),['c']);
+   // 第 1 页已被顺手缓存
+   const r1=fakeCtx({path:'/api/theater/comments',query:`series_id=${SID}&page=1`});
+   assert.equal(await tNoCache.handle(r1.ctx),true);
+   assert.equal(calls3.length,2);
+   assert.equal(r1.calls.sent[0].cached,true);
+   assert.equal(r1.calls.sent[0].page,1);
+   assert.deepEqual(r1.calls.sent[0].items.map(x=>x.id),['a','b']);
+  }finally{await tNoCache.stop()}
+ }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+// ==================== 11. 安全白名单：路径穿越/非法 ID 在触达 hgweb 前一律 400 ====================
+
+test('handle 安全白名单：stream/video_url/danmaku/episodes/comments/download/parse/task/job 非法 ID 一律 400 且不触达 hgweb/不读文件',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'theater-idsafe-'));
+ try{
+  // 诱饵：若校验失效，hgweb 缓存路径穿越会读到该文件（P1-1 复现方式）。
+  const decoy=join(dir,'escape_best.play.mp4');
+  await writeFile(decoy,'SECRET-ESCAPE-READ-PROOF-1234567890');
+  let fetches=0;
+  const s={get:()=>null,put:()=>{}};
+  const t=createTheater({s,dir,commentFetcher:async()=>{fetches++;throw Error('评论获取器不应被调用')}});
+  try{
+   const longId='1'.repeat(31);
+   const cases=[
+    // ---- stream：vid/series_id/ep 白名单 + 路径穿越变体 ----
+    {method:'GET',path:'/api/theater/stream',query:'vid=../../escape',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=..%2F..%2Fescape',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=%2e%2e%2f%2e%2e%2fescape',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=/etc/passwd',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=1234567',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:`vid=${longId}`,re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=12345678x',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=12345678%00',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'series_id=../x&ep=1',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'series_id=1234567&ep=1',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:`series_id=${SID}&ep=..%2Fx`,re:/集号无效/},
+    {method:'GET',path:'/api/theater/stream',query:`series_id=${SID}&ep=12345`,re:/集号无效/},
+    {method:'GET',path:'/api/theater/stream',query:`series_id=${SID}&ep=abcd`,re:/集号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'vid=12345678&series_id=../x',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/stream',query:'',re:/缺少 vid 或 series_id\+ep/},
+    // ---- video_url ----
+    {method:'GET',path:'/api/theater/video_url',query:'vid=../../escape',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/video_url',query:'vid=1234567',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/video_url',query:'vid=12345678%2F..',re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/video_url',query:'',re:/缺少 vid/},
+    // ---- danmaku ----
+    {method:'GET',path:'/api/theater/danmaku',query:'series_id=../x&episode_id=../../x',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/danmaku',query:`series_id=${SID}&episode_id=../../x`,re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/danmaku',query:`series_id=${SID}&episode_id=123`,re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/danmaku',query:`series_id=123&episode_id=${EP}`,re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/danmaku',query:`series_id=${SID}&vid=../../x`,re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/danmaku',query:`series_id=${SID}`,re:/缺少 series_id 或 episode_id/},
+    // ---- episodes ----
+    {method:'GET',path:'/api/theater/episodes',query:'series_id=../x',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/episodes',query:'series_id=1234567',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/episodes',query:`series_id=${longId}`,re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/episodes',query:'',re:/缺少 series_id/},
+    // ---- comments（合法 19 位 series_id/episode_id 不会误伤；非法/过短直接 400 且不触采集器）----
+    {method:'GET',path:'/api/theater/comments',query:'series_id=../x',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/comments',query:'series_id=123',re:/剧集编号无效/},
+    {method:'GET',path:'/api/theater/comments',query:`series_id=${SID}&episode_id=../x`,re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/comments',query:`series_id=${SID}&episode_id=2`,re:/分集编号无效/},
+    {method:'GET',path:'/api/theater/comments',query:`series_id=${SID}&page=3`,re:/page 需为 1–2 的整数/},
+    {method:'GET',path:'/api/theater/comments',query:`series_id=${SID}&page=1.5`,re:/page 需为 1–2 的整数/},
+    // ---- task / job ----
+    {method:'GET',path:'/api/theater/task',query:'id=../../x',re:/任务编号无效/},
+    {method:'GET',path:'/api/theater/task',query:'id=dl_a%2F..',re:/任务编号无效/},
+    {method:'GET',path:'/api/theater/task',query:`id=${'a'.repeat(65)}`,re:/任务编号无效/},
+    {method:'GET',path:'/api/theater/task',query:'id=a%20b',re:/任务编号无效/},
+    {method:'GET',path:'/api/theater/task',query:'',re:/缺少 id/},
+    {method:'GET',path:'/api/theater/job',query:'id=../../x',re:/任务编号无效/},
+    {method:'GET',path:'/api/theater/job',query:'',re:/缺少 id/},
+    // ---- download / parse POST body ----
+    {method:'POST',path:'/api/theater/download',body:{series_id:'../x',start:1,end:1},re:/剧集编号无效/},
+    {method:'POST',path:'/api/theater/download',body:{series_id:'1234567',start:1,end:1},re:/剧集编号无效/},
+    {method:'POST',path:'/api/theater/download',body:{series_id:'',start:1,end:1},re:/缺少 series_id/},
+    {method:'POST',path:'/api/theater/parse',body:{series_id:'../x',start:1,end:1},re:/剧集编号无效/},
+    {method:'POST',path:'/api/theater/parse',body:{series_id:'1234567',start:1,end:1},re:/剧集编号无效/},
+    {method:'POST',path:'/api/theater/parse',body:{series_id:'',start:1,end:1},re:/缺少 series_id/},
+   ];
+   for(const c of cases){
+    const {ctx,calls}=fakeCtx({method:c.method,path:c.path,query:c.query??'',body:c.body??null});
+    assert.equal(await t.handle(ctx),true,`${c.method} ${c.path}?${c.query??''}`);
+    assert.equal(calls.failed.length,1,`${c.method} ${c.path}?${c.query??''} 应失败`);
+    assert.equal(calls.failed[0].st,400,`${c.method} ${c.path}?${c.query??''} 状态码`);
+    assert.match(calls.failed[0].m,c.re,`${c.method} ${c.path}?${c.query??''}`);
+    assert.equal(calls.sent.length,0);
+   }
+   // 任务 POST 非 GET：不进入任务查询/创建，直接 405
+   const postTask=fakeCtx({method:'POST',path:'/api/theater/task',body:{id:'../../x'}});
+   assert.equal(await t.handle(postTask.ctx),true);
+   assert.deepEqual(postTask.calls.failed[0],{m:'方法不匹配',st:405});
+   // 全程未 spawn hgweb、未创建数据子目录、未读诱饵文件、未触发评论采集器
+   assert.equal(existsSync(join(dir,'hgweb-app')),false,'非法请求不应复制/spawn hgweb');
+   assert.equal(existsSync(join(dir,'hgweb-data')),false);
+   assert.equal(existsSync(join(dir,'hgweb-downloads')),false);
+   assert.equal(await readFile(decoy,'utf8'),'SECRET-ESCAPE-READ-PROOF-1234567890');
+   assert.equal(fetches,0);
+  }finally{await t.stop()}
+ }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+// ==================== 12. 副本复制过滤 / apikeys 权限 ====================
+
+test('shouldCopyHgwebPath：复制可写副本时排除 apikeys/stream-cache/download，保留正常代码与配置',()=>{
+ assert.equal(shouldCopyHgwebPath('server'),true);
+ assert.equal(shouldCopyHgwebPath('server/src/main.js'),true);
+ assert.equal(shouldCopyHgwebPath('server/config/config.json'),true);
+ assert.equal(shouldCopyHgwebPath('server/src/core/thl-sign.js'),true);
+ assert.equal(shouldCopyHgwebPath('package.json'),true);
+ assert.equal(shouldCopyHgwebPath('server/config/apikeys.json'),false);
+ assert.equal(shouldCopyHgwebPath('server\\config\\apikeys.json'),false);
+ assert.equal(shouldCopyHgwebPath('server/stream-cache'),false);
+ assert.equal(shouldCopyHgwebPath('server/stream-cache/7716_best.mp4'),false);
+ assert.equal(shouldCopyHgwebPath('server/download'),false);
+ assert.equal(shouldCopyHgwebPath('server/download/剧/第1集.mp4'),false);
+});
+
+test('hardenKeyFile/hardenDataPerms：旧 apikeys.json 0644 → 0600、目录 0700、缺失路径安全忽略',async t=>{
+ if(process.platform==='win32')return t.skip('Windows 不支持 POSIX 权限位断言');
+ const dir=await mkdtemp(join(tmpdir(),'theater-perm-'));
+ try{
+  const appDir=join(dir,'hgweb-app');
+  const configDir=join(appDir,'server','config');
+  const dataDir=join(dir,'hgweb-data');
+  const downloadDir=join(dir,'hgweb-downloads');
+  await mkdir(configDir,{recursive:true});
+  await mkdir(dataDir,{recursive:true});
+  await mkdir(downloadDir,{recursive:true});
+  const keyFile=join(configDir,'apikeys.json');
+  await writeFile(keyFile,'{"keys":[]}');
+  await chmod(keyFile,0o644);await chmod(configDir,0o755);await chmod(appDir,0o755);
+  await chmod(dataDir,0o755);await chmod(downloadDir,0o755);
+  assert.equal((await stat(keyFile)).mode&0o777,0o644);
+  // 传 hgweb-app 目录或 apikeys.json 文件路径都支持
+  assert.equal(await hardenKeyFile(appDir),true);
+  assert.equal((await stat(keyFile)).mode&0o777,0o600);
+  await chmod(keyFile,0o644);
+  assert.equal(await hardenKeyFile(keyFile),true);
+  assert.equal((await stat(keyFile)).mode&0o777,0o600);
+  // 目录 0700（含旧 0755 目录）；密钥 0600
+  const out=await hardenDataPerms({appDir,dataDir,downloadDir});
+  assert.deepEqual({appDir:out.appDir,configDir:out.configDir,keyFile:out.keyFile,dataDir:out.dataDir,downloadDir:out.downloadDir},{appDir:true,configDir:true,keyFile:true,dataDir:true,downloadDir:true});
+  for(const p of [appDir,configDir,dataDir,downloadDir])assert.equal((await stat(p)).mode&0o777,0o700,`${p} 应为 0700`);
+  assert.equal((await stat(keyFile)).mode&0o777,0o600);
+  // 缺失路径返回 false，不抛错（只读/不完整副本不阻断启动）
+  assert.equal(await hardenKeyFile(join(dir,'nope')),false);
+  const out2=await hardenDataPerms({appDir:join(dir,'nope'),dataDir:join(dir,'nope2')});
+  assert.equal(out2.appDir,false);assert.equal(out2.configDir,false);assert.equal(out2.keyFile,false);assert.equal(out2.dataDir,false);
+ }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+// ==================== 13. hgweb 兜底：cachePaths 数字校验/目录约束、keystore 0600 ====================
+
+test('hgweb 兜底：cachePaths 拒绝路径穿越/非数字并留在缓存目录；keystore 以 0600 写 apikeys.json',async t=>{
+ const requireCjs=createRequire(import.meta.url);
+ const dir=await mkdtemp(join(tmpdir(),'hgweb-safety-'));
+ const oldCache=process.env.HONGGUO_STREAM_CACHE;
+ try{
+  process.env.HONGGUO_STREAM_CACHE=join(dir,'stream-cache');
+  const Stream=requireCjs('./hgweb/server/src/service/stream.js');
+  const cacheRoot=resolve(join(dir,'stream-cache'));
+  // 正常 vid：缓存路径仍在 cacheDir 内，命名与上游一致
+  const p=Stream.cachePaths('7716029213534325784','best');
+  assert.equal(resolve(p.play),join(cacheRoot,'7716029213534325784_best.play.mp4'));
+  assert.equal(resolve(p.out),join(cacheRoot,'7716029213534325784_best.mp4'));
+  assert.equal(resolve(p.raw),join(cacheRoot,'7716029213534325784_best.raw.mp4'));
+  assert.ok(resolve(p.play).startsWith(cacheRoot+sep));
+  // 3 位数字也兼容（hgweb selftest 用 '999'）
+  assert.equal(resolve(Stream.cachePaths('999','1080p').play),join(cacheRoot,'999_1080p.play.mp4'));
+  // 非数字 quality 仍按原逻辑清洗（全是非 \w 字符时回落 best；含字母则保留字母，不会带出分隔符）
+  assert.equal(resolve(Stream.cachePaths('12345678','../').play),join(cacheRoot,'12345678_best.play.mp4'));
+  assert.equal(resolve(Stream.cachePaths('12345678','../x').play),join(cacheRoot,'12345678_x.play.mp4'));
+  // 路径穿越/绝对路径/分隔符/空/非数字/超长 → 抛错且不返回任何路径（P1-1 兜底）
+  for(const bad of ['../../escape','..%2F..%2Fescape','/tmp/radar-escape-target','12/34','12\\34','..','.','abc','12 34','','1'.repeat(31)]){
+   assert.throws(()=>Stream.cachePaths(bad,'best'),/分集编号无效/,`cachePaths(${JSON.stringify(bad)}) 应拒绝`);
+   assert.throws(()=>Stream.cachedPath(bad,'best'),/分集编号无效/,`cachedPath(${JSON.stringify(bad)}) 应拒绝`);
+  }
+  // keystore：直接写 apikeys.json 也是 0600（不只依赖 theater 后置 chmod）
+  if(process.platform!=='win32'){
+   const {KeyStore}=requireCjs('./hgweb/server/src/core/keystore.js');
+   const keyFile=join(dir,'app','server','config','apikeys.json');
+   const ks=new KeyStore(keyFile);
+   ks.generate('test');
+   assert.equal((await stat(keyFile)).mode&0o777,0o600,'KeyStore.save 应创建 0600 的 apikeys.json');
+   assert.equal((await stat(dirname(keyFile))).mode&0o777,0o700,'config 目录应尽量收紧为 0700');
+   // 已存在的 0644 旧文件再次保存后也收紧
+   await chmod(keyFile,0o644);
+   ks.ensureAdminToken();
+   assert.equal((await stat(keyFile)).mode&0o777,0o600);
+  }
+ }finally{
+  if(oldCache===undefined)delete process.env.HONGGUO_STREAM_CACHE;
+  else process.env.HONGGUO_STREAM_CACHE=oldCache;
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
+// ==================== 14. 可播性/编码提示纯函数与 UI 静态回归 ====================
+
+test('可播性/编码提示：codec 映射、BVC2 预检、video_url 可用性判定、失败文案与兼容性结论',()=>{
+ assert.equal(codecDisplayName('bytevc1'),'HEVC');
+ assert.equal(codecDisplayName('hev1'),'HEVC');
+ assert.equal(codecDisplayName('h265'),'HEVC');
+ assert.equal(codecDisplayName('bytevc2'),'ByteVC2');
+ assert.equal(codecDisplayName('h264'),'H.264');
+ assert.equal(codecDisplayName(''),'');
+ assert.equal(codecDisplayName('weird'),'weird'); // 未知原样，不编造
+
+ // 真实抽样：codec=bytevc1、definition=1080p、playable=true → HEVC 1080p
+ const hevc=describeVideoSource({codec:'bytevc1',definition:'1080p',playable:true,size:11388735});
+ assert.equal(hevc.codecName,'HEVC');
+ assert.equal(hevc.quality,'1080p');
+ assert.equal(hevc.metaText,'HEVC 1080p');
+ assert.equal(hevc.playable,true);
+ assert.equal(hevc.bvc2Only,false);
+ assert.equal(hevc.notice,'');
+ assert.equal(hevc.detail,'');
+
+ // BVC2-only：无 url 也可判定不可播，并给明确提示
+ const bvc2=describeVideoSource({codec:'bytevc2',definition:'720p',playable:false,detail:'本集仅提供 ByteVC2（H.266/VVC）片源，浏览器无法解码播放；可下载到本地…'});
+ assert.equal(bvc2.bvc2Only,true);
+ assert.equal(bvc2.playable,false);
+ assert.equal(bvc2.metaText,'ByteVC2 720p');
+ assert.equal(bvc2.notice,BVC2_PLAYBACK_NOTICE);
+ // 未取到/未知字段不编造
+ const unknown=describeVideoSource({});
+ assert.equal(unknown.metaText,'');assert.equal(unknown.playable,null);assert.equal(unknown.bvc2Only,false);assert.equal(unknown.codecName,'');
+ assert.equal(describeVideoSource({definition:'?'}).metaText,'');
+ assert.equal(describeVideoSource({codec:'bytevc2',playable:true}).bvc2Only,true); // codec 优先于 playable 误标
+ assert.equal(describeVideoSource({playable:false}).bvc2Only,true); // playable=false 即按不可播处理
+
+ // video_url 响应可用性：有 url 或 BVC2-only 结论可用；其余无 url 为 404
+ assert.equal(videoUrlUsable({url:'https://v.example/x.mp4',codec:'bytevc1',playable:true}),true);
+ assert.equal(videoUrlUsable({playable:false,codec:'bytevc2',detail:'…'}),true);
+ assert.equal(videoUrlUsable({playable:true,codec:'bytevc1'}),false);
+ assert.equal(videoUrlUsable(null),false);
+ assert.equal(videoUrlUsable({}),false);
+
+ // 失败文案：BVC2 优先；有 detail 优先展示 detail；无 detail 用兼容性兜底；均引导下载+重试
+ const f1=describePlaybackFailure({code:4,detail:'本集仅提供 ByteVC2（H.266/VVC）片源，浏览器无法解码播放；可下载到本地，用支持这种编码的播放器观看'});
+ assert.equal(f1.kind,'bvc2');
+ assert.equal(f1.message,BVC2_PLAYBACK_NOTICE);
+ const f2=describePlaybackFailure({code:4,detail:'无直链'});
+ assert.equal(f2.kind,'detail');
+ assert.match(f2.message,/无直链/);
+ assert.match(f2.message,/可能为 HEVC\/H\.265 或 ByteVC2 编码；Mac\/Safari 通常可直解，其他浏览器可下载后本地播放/);
+ assert.match(f2.message,/下载本集/);assert.match(f2.message,/重试/);
+ const f3=describePlaybackFailure({code:4});
+ assert.equal(f3.kind,'generic');
+ assert.match(f3.message,/可能为 HEVC\/H\.265 或 ByteVC2 编码；Mac\/Safari 通常可直解，其他浏览器可下载后本地播放/);
+ assert.match(f3.message,/下载本集/);assert.match(f3.message,/重试/);
+ assert.doesNotMatch(f3.message,/一定能播/);
+ const f4=describePlaybackFailure({code:4,precheck:{playable:false,codec:'bytevc2',detail:''}});
+ assert.equal(f4.kind,'bvc2');assert.equal(f4.message,BVC2_PLAYBACK_NOTICE);
+ // 必需文案逐字保留
+ assert.equal(BVC2_PLAYBACK_NOTICE,'本集仅提供 ByteVC2（H.266/VVC）片源，浏览器无法直接解码；请点『下载本集』后使用本地播放器');
+ assert.equal(PLAYBACK_FALLBACK_HINT,'片源可能为 HEVC/H.265 或 ByteVC2 编码；Mac/Safari 通常可直解，其他浏览器可下载后本地播放。');
+ assert.match(PLAYBACK_HINT_TEXT,/片源多为 HEVC\/H\.265/);
+ assert.match(PLAYBACK_HINT_TEXT,/ByteVC2（H\.266\/VVC）仅能下载/);
+ assert.match(PLAYBACK_HINT_TEXT,/不保证一定能播/);
+});
+
+test('UI 静态回归：编码/错误提示、video_url 预检、真实下载文件名、无字面量「第N集.mp4」与无关占比',async()=>{
+ const ui=await readFile(new URL('./ui-theater.js',import.meta.url),'utf8');
+ // 文案与纯函数同源
+ assert.ok(ui.includes(BVC2_PLAYBACK_NOTICE),'UI 应包含 BVC2 明确提示原文');
+ assert.ok(ui.includes('片源多为 HEVC/H.265'),'UI 应包含播放器旁固定提示');
+ assert.ok(ui.includes('不保证一定能播'),'UI 不应承诺一定能播');
+ assert.ok(ui.includes('可能为 HEVC/H.265 或 ByteVC2 编码；Mac/Safari 通常可直解，其他浏览器可下载后本地播放'),'UI 失败兜底应含兼容性结论');
+ assert.ok(ui.includes("call('video_url'"),'UI 应在选集后预检 video_url');
+ assert.ok(ui.includes('片源 '),'UI 应在 #tgNowMeta 标注编码/清晰度');
+ assert.ok(ui.includes("'bytevc1'")&&ui.includes("'hev1'")&&ui.includes("'HEVC'"),'UI 应把 bytevc1/hevc 归为 HEVC');
+ assert.ok(ui.includes("'bytevc2'")&&ui.includes("'ByteVC2'"),'UI 应识别 ByteVC2');
+ assert.ok(ui.includes('tgCodecNote')&&ui.includes('tgPlayRetry')&&ui.includes('tgPlayDownload'),'UI 应有固定提示、重试与下载本集引导');
+ assert.ok(ui.includes('e.playRetry')&&ui.includes('e.playDownload'),'UI 应绑定重试与下载本集按钮');
+ // 下载完成/失败提示使用任务真实 dir/files 与真实失败集号
+ assert.ok(ui.includes('task.files')&&ui.includes('taskDirLabel')&&ui.includes('taskFailedIndexes'),'UI 应使用任务真实文件/目录与失败集号');
+ assert.doesNotMatch(ui,/['"`]第N集\.mp4['"`]/,'UI 不应再使用字面量「第N集.mp4」');
+ assert.doesNotMatch(ui,/该集片源可能暂不可用，或编码无法被浏览器直接解码。/,'旧笼统失败文案应移除');
+ assert.ok(!ui.includes('占比'),'UI 不应出现“占比”等无关内容');
+ // P2-12：弹幕统计口径措辞与报告统一为「弹幕接口统计」
+ assert.ok(ui.includes('弹幕接口统计'),'UI 应使用「弹幕接口统计」口径');
+ assert.ok(!ui.includes('平台弹幕统计'),'UI 不应再写「平台弹幕统计」');
+ // 评论列表关键契约保留（2 页/100 条、缓存、与分集 comment_count 区分、加载更多/重试/离线/空态）
+ assert.ok(ui.includes('loadComments')&&ui.includes('tgCmMore')&&ui.includes('tgCmRetry'),'UI 应保留评论列表加载/加载更多/重试');
+ assert.ok(ui.includes('isOfflineBlocked')||ui.includes('页面离线'),'UI 应保留离线态提示');
+ assert.ok(ui.includes('分集元数据「分集评论数'),'UI 应保留评论列表与分集 comment_count 的口径区分');
 });

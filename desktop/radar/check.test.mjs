@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkScript } from './check.mjs';
+import {
+  checkScript,
+  episodeTextStats,
+  countVisibleHan,
+  CHECK_BOOKISH_WORDS,
+  CHECK_RULES,
+  MAX_W1_NAMES,
+  MAX_W1_WARNINGS,
+  MAX_WARNINGS_PER_RULE,
+  MAX_WARNINGS_TOTAL,
+} from './check.mjs';
 
 const rules = (arr) => arr.map((x) => x.rule);
 const lines = (arr) => arr.map((x) => x.line);
@@ -335,7 +345,7 @@ test('W7 单集字数出界：仅在 wordBand 启用时按集聚合，提纲与�
   assert.ok(d.warnings[2].message.includes('超过 1200 字上限'), d.warnings[2].message);
 });
 
-test('W7 缺省不启用、无场头不启用、非法 wordBand 忽略；区间内不命中', () => {
+test('W7 缺省不启用、无「第N集」且无场头不启用、非法 wordBand 忽略；区间内不命中', () => {
   const text = [
     '### 场 1-1（分场推断）｜开篇',
     '【对白】陈然：一句话。',
@@ -344,8 +354,79 @@ test('W7 缺省不启用、无场头不启用、非法 wordBand 忽略；区间�
   assert.deepEqual(rules(checkScript(text, { wordBand: {} }).warnings), []);
   assert.deepEqual(rules(checkScript(text, { wordBand: { min: 'x', max: -1 } }).warnings), []);
   assert.deepEqual(rules(checkScript(text, { wordBand: { min: 200, max: 100 } }).warnings), []);
-  assert.deepEqual(rules(checkScript('【对白】陈然：没有场头也查不出集。', { wordBand: { min: 100 } }).warnings), []);
+  assert.deepEqual(rules(checkScript('【对白】陈然：没有场头也没有第N集，查不出集。', { wordBand: { min: 100 } }).warnings), []);
   assert.deepEqual(rules(checkScript(text, { wordBand: { min: 1, max: 1000 } }).warnings), []);
+});
+
+test('W7 仅「第N集」无场头也生效（统一口径后补齐旧缺口）', () => {
+  const text = ['第1集', '张三：' + '一'.repeat(50) + '。', '第2集', '李四：' + '二'.repeat(120) + '。'].join('\n');
+  const r = checkScript(text, { wordBand: { min: 100 } });
+  const w7 = r.warnings.filter((w) => w.rule === 'W7');
+  assert.equal(w7.length, 1);
+  assert.equal(w7[0].line, 1);
+  assert.match(w7[0].message, /第 1 集正文 50 字，少于 100 字下限/);
+  assert.equal(r.stats.scenes, 0, '没有场头也应能按第N集统计');
+  // 第 2 集 120 字在 ≥100 口径内，不报 W7
+  assert.equal(w7.some((w) => w.message.includes('第 2 集')), false);
+});
+
+test('W7 字数口径：对白+动作/叙述的可见汉字；场头/集标题/说话人前缀/标记/标点不计入', () => {
+  // 标题行「第1集 重生归来」无冒号 → 整行按集标题不计；场头、说话人前缀、标记、标点均不计
+  const text = [
+    '第1集 重生归来',                 // 1 标题：不计
+    '场 1-1 日 内 客厅',              // 2 场头：不计
+    `张三：${'一'.repeat(20)}，${'二'.repeat(5)}。`, // 3 对白：20+5=25 个汉字（张三、标点不计）
+    `【动作／叙述】${'三'.repeat(10)}。`, // 4 动作：10 个汉字（标记不计）
+    '第2集：' + '甲'.repeat(150),      // 5 集纲单行条目：冒号后 150 字计入
+  ].join('\n');
+  assert.equal(countVisibleHan('张三：一二三，。！？ abc 123'), 5, '张三+一二三=5 个汉字，标点/空格/字母/数字不计');
+  const st = episodeTextStats(text);
+  assert.equal(st.source, 'episode');
+  assert.deepEqual(st.episodes.map((e) => [e.n, e.chars]), [[1, 35], [2, 150]]);
+  assert.equal(st.episodes[0].line, 1);
+  assert.equal(st.episodes[0].header, '第1集 重生归来');
+  assert.equal(st.episodes[1].line, 5);
+  const r = checkScript(text, { wordBand: { min: 100 } });
+  const w7 = r.warnings.filter((w) => w.rule === 'W7');
+  assert.equal(w7.length, 1);
+  assert.match(w7[0].message, /第 1 集正文 35 字，少于 100 字下限/);
+  assert.equal(w7.some((w) => w.message.includes('第 2 集')), false);
+});
+
+test('W7 剧本型集里的「第1集：标题」按标题不计；「场 X-Y」无第N集时按 X 归集', () => {
+  // 剧本型（有场头/对白）：冒号后的短标题属于集标题，不计
+  const scriptLike = ['第1集：重生归来', '场 1-1 日 内', '张三：' + '一'.repeat(20) + '。'].join('\n');
+  assert.deepEqual(episodeTextStats(scriptLike).episodes.map((e) => e.chars), [20]);
+  // 无第N集：按场头 X 归集，同集多场累加
+  const scenes = [
+    '### 场 1-1（分场推断）｜开篇',
+    '【对白】陈然：这是一句二十来字的提纲内容。',
+    '### 场 1-2（分场推断）｜续',
+    '【动作／叙述】他推门而入。',
+    '### 场 2-1（分场推断）｜次日',
+    '【对白】陈然：好',
+  ].join('\n');
+  const st = episodeTextStats(scenes);
+  assert.equal(st.source, 'scenes');
+  // 第1集：「这是一句二十来字的提纲内容」=13 + 「他推门而入」=5 → 18；第2集：好=1
+  assert.deepEqual(st.episodes.map((e) => [e.n, e.chars, e.line]), [[1, 18, 1], [2, 1, 5]]);
+  const r = checkScript(scenes, { wordBand: { min: 100 } });
+  const w7 = r.warnings.filter((w) => w.rule === 'W7');
+  assert.deepEqual(w7.map((w) => w.line), [1, 5]);
+  assert.match(w7[0].message, /第 1 集正文 18 字/);
+  assert.match(w7[1].message, /第 2 集正文 1 字/);
+});
+
+test('报告检查不误伤 W7：无「第N集」且无场头（时间轴/弹幕剥离后）不产生 W7', () => {
+  // 与 theater.mjs buildEpisodeReport + server.mjs report 分支抽取后的文本一致：只有时间码行
+  const reportText = [
+    '- 00:00:01,100 --> 00:00:03,000：沈知薇：你回来了',
+    '- 00:00:03,100 --> 00:00:05,000：陈然：嗯，回来了',
+  ].join('\n');
+  const r = checkScript(reportText, { wordBand: { min: 800, max: 1200 } });
+  assert.equal(r.stats.scenes, 0);
+  assert.equal(r.warnings.filter((w) => w.rule === 'W7').length, 0);
+  assert.equal(episodeTextStats(reportText).source, 'none');
 });
 
 // ---------------------------------------------------------------- W8 疑似书面腔
@@ -362,4 +443,90 @@ test('W8 疑似书面腔：对白与动作正文命中，场头标题与报告�
   assert.ok(r.warnings[0].message.includes('缓缓'));
   assert.ok(r.warnings[1].message.includes('眼中闪过'));
   assert.ok(r.warnings[2].message.includes('空气中弥漫'));
+});
+
+// ---------------------------------------------------------------- 数量上限（P1-3）与 W8 词表标注
+test('W1 硬上限：8000/4000 假名输入有界、快速、JSON 小，且附截断提示', () => {
+  // 每行 40 字节、相邻台词交替不同（避免 W2）；人名两两编辑距离 1
+  const makeNames = (n) => {
+    const arr = [];
+    for (let i = 0; i < n; i++) arr.push(`张${String.fromCharCode(0x4e00 + i)}：这是一句台词内容${i % 2 ? '妙' : '好'}。`);
+    return arr.join('\n');
+  };
+  assert.equal(MAX_W1_NAMES, 120);
+  assert.equal(MAX_W1_WARNINGS, 200);
+  const rows = [];
+  for (const n of [4000, 8000]) {
+    const text = makeNames(n);
+    const bytes = Buffer.byteLength(text, 'utf8');
+    assert.ok(bytes >= 150 * 1024, `样例应约 160KB/320KB（n=${n}，实际 ${bytes}）`);
+    const started = performance.now();
+    const r = checkScript(text);
+    const ms = performance.now() - started;
+    const json = JSON.stringify(r);
+    const w1 = r.warnings.filter((w) => w.rule === 'W1');
+    assert.ok(ms < 2000, `n=${n} 耗时 ${ms.toFixed(0)}ms 应 < 2s`);
+    assert.ok(w1.length <= MAX_W1_WARNINGS, `W1 告警 ${w1.length} 应 ≤ ${MAX_W1_WARNINGS}`);
+    assert.equal(w1.filter((w) => w.message.includes('已截断')).length, 1, '应有 1 条截断提示');
+    const notice = w1.find((w) => w.message.includes('已截断'));
+    assert.ok(notice.message.includes('仅比对首次出现的 120 个'), notice.message);
+    assert.ok(notice.message.includes('仅列出前 99 对'), notice.message);
+    assert.ok(Buffer.byteLength(json, 'utf8') < 10 * 1024 * 1024, `JSON ${json.length} 应 < 10MB`);
+    assert.equal(r.warnings.length, w1.length, '该样例只应产生 W1 告警');
+    rows.push({n, bytes, ms: Math.round(ms), w1: w1.length, jsonKB: Math.round(Buffer.byteLength(json, 'utf8') / 1024)});
+  }
+  // 4000/8000 均只比对前 120 个名字：120*119/2=7140 对
+  assert.ok(rows[0].ms < 2000 && rows[1].ms < 2000);
+});
+
+test('W1 名字数上限：超过 120 个说话人时只比对首次出现的前 120 个', () => {
+  // 前 120 个名字两两编辑距离 2（两位各不同），第 121 个与第 1 个编辑距离 1 → 不应被比对
+  const names = [];
+  for (let i = 0; i < 120; i++) {
+    names.push(String.fromCharCode(0x4e00 + i) + String.fromCharCode(0x4e00 + ((i * 7) % 120)));
+  }
+  const text = [...names, '一二'].map((nm, i) => `${nm}：第${i}句。`).join('\n');
+  const r = checkScript(text);
+  const w1 = r.warnings.filter((w) => w.rule === 'W1');
+  assert.equal(w1.length, 1, '只应有截断提示，不应对第 121 个名字做比对');
+  assert.match(w1[0].message, /说话人 121 个，超过 120 个上限，仅比对首次出现的 120 个/);
+  assert.equal(w1[0].message.includes('一二'), false);
+});
+
+test('提醒/阻断数量上限：每规则 ≤200、总计 ≤1000，超限附 LIMIT 中文提示', () => {
+  assert.equal(MAX_WARNINGS_PER_RULE, 200);
+  assert.equal(MAX_WARNINGS_TOTAL, 1000);
+  // 300 行 TBD：W3 被截到 200 + 1 条 LIMIT
+  const manyTbd = Array.from({length: 300}, (_, i) => `【对白】陈然：TBD 第${i}句。`).join('\n');
+  const r = checkScript(manyTbd);
+  const w3 = r.warnings.filter((w) => w.rule === 'W3');
+  const limit = r.warnings.filter((w) => w.rule === 'LIMIT');
+  assert.equal(w3.length, 200);
+  assert.equal(limit.length, 1);
+  assert.match(limit[0].message, /提醒过多，已截断/);
+  assert.ok(r.warnings.length <= 300 && r.warnings.length <= MAX_WARNINGS_TOTAL);
+
+  // 300 个重复场头：B2 阻断被截到 200，另有 LIMIT 提醒；ok=false 保持
+  const manyScenes = Array.from({length: 300}, (_, i) => `### 场 1-1（分场推断）｜第${i}次`).join('\n');
+  const rb = checkScript(manyScenes);
+  const b2 = rb.blocking.filter((b) => b.rule === 'B2');
+  assert.equal(rb.ok, false);
+  assert.equal(b2.length, 200);
+  assert.ok(rb.warnings.some((w) => w.rule === 'LIMIT' && w.message.includes('阻断项过多，已截断')));
+});
+
+test('W8 检查词表（仅提示）标注、与自动替换词表分离的规则描述', () => {
+  assert.deepEqual(CHECK_BOOKISH_WORDS, ['只见', '不禁', '缓缓', '深吸一口气', '眼中闪过', '嘴角勾起', '心中暗道', '话音刚落', '空气中弥漫']);
+  const r = checkScript('【对白】陈然：他缓缓开口，眼中闪过一丝冷意。');
+  const w8 = r.warnings.filter((w) => w.rule === 'W8');
+  assert.equal(w8.length, 2);
+  assert.ok(w8.every((w) => w.message.includes('检查词表') && w.message.includes('仅提示，不自动改')));
+  const ruleW7 = CHECK_RULES.find((x) => x.rule === 'W7');
+  const ruleW8 = CHECK_RULES.find((x) => x.rule === 'W8');
+  assert.ok(ruleW7.desc.includes('可见 CJK 汉字'));
+  assert.ok(ruleW7.desc.includes('与「检查纠正」W7/O2 同一算法'));
+  assert.ok(ruleW8.name.includes('检查词表，仅提示'));
+  assert.ok(ruleW8.desc.includes('自动替换词表'));
+  assert.ok(ruleW8.desc.includes('不重叠'));
+  assert.ok(CHECK_RULES.some((x) => x.rule === 'LIMIT'));
 });

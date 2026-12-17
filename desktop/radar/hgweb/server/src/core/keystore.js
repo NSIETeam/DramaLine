@@ -72,7 +72,12 @@ class KeyStore {
 
   save() {
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const dir = path.dirname(this.file);
+      // 密钥文件含链路密钥、管理口令与设备身份：目录 0700、文件 0600。
+      // 已存在文件不会被 writeFileSync 的 mode 改变，因此写后再 chmod 一次；
+      // chmod 失败（如 Windows/特殊文件系统）不影响写入本身。
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      try { fs.chmodSync(dir, 0o700); } catch (e) { /* 忽略 */ }
       const rows = [];
       for (const r of this.keys.values()) rows.push(r.toMap());
       const out = { keys: rows };
@@ -80,7 +85,8 @@ class KeyStore {
       if (this._adminToken !== '') out.admin_token = this._adminToken;
       // device_id 同理：只有显式设置过才写
       if (this._deviceId !== '') out.device_id = this._deviceId;
-      fs.writeFileSync(this.file, Json.stringifyPretty(out));
+      fs.writeFileSync(this.file, Json.stringifyPretty(out), { mode: 0o600 });
+      try { fs.chmodSync(this.file, 0o600); } catch (e) { /* 忽略 */ }
     } catch (e) {
       Log.warn('写入密钥文件失败（仅内存生效）: ' + e.message);
     }

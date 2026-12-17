@@ -10,6 +10,13 @@ import {
   STAGE_IDS,
   MAX_AI_INPUT,
   BOOKISH_MAP,
+  MAX_NAME_CANDIDATES,
+  MAX_ISSUES_PER_RULE,
+  MAX_ISSUES_TOTAL,
+  MAX_CHANGES,
+  AUTO_REPLACE_WORDS,
+  CHECK_WORDS,
+  W8_TABLE_NOTE,
 } from './coach.mjs';
 import {saveConfig} from './model.mjs';
 
@@ -226,8 +233,8 @@ test('集纲：每集 <100 字 → O2；截断（末集显著过短 / 结尾待�
   assert.equal(o3a[0].line, 3);
   assertIssueShape(r2);
 
-  // 结尾「待续/…/省略」即使末集字数够也报 O3
-  const tail1 = [outlineEp(1, 150), outlineEp(2, 150, '乙') + '……'].join('\n');
+  // 明确标记（独立省略号行 /（待续）/（省略））即使末集字数够也报 O3；正常「他犹豫了……」不再误报（见专门测试）
+  const tail1 = [outlineEp(1, 150), outlineEp(2, 150, '乙'), '……'].join('\n');
   const r3 = coach({stage: 'outline', text: tail1, targetEpisodes: 2});
   const o3b = r3.issues.filter((i) => i.rule === 'O3');
   assert.equal(o3b.length, 1);
@@ -469,7 +476,7 @@ test('审稿：checkScript 全量（含阻断）+ 审稿清单 5 项 + 自动纠
   assert.ok(r.issues.some((i) => i.rule === 'B2' && i.level === 'blocking'));
   assert.ok(r.issues.some((i) => i.rule === 'W6'));
   assert.ok(r.issues.some((i) => i.rule === 'W2'));
-  assert.equal(r.checklist.length, 5);
+  assert.equal(r.checklist.length, 9);
   const ck = r.checklist.join('\n');
   assert.match(ck, /逐句念台词/);
   assert.match(ck, /前 10 集每 2-3 集做一次情绪自测/);
@@ -505,7 +512,7 @@ test('auto：按结构推断阶段（长文本→draft；短条目→outline；�
 
   const rr = coach({stage: 'auto', text: '这是一段没有分集标题的审稿文本，台词写得像书面报告。'});
   assert.equal(rr.stage, 'review');
-  assert.equal(rr.checklist.length, 5);
+  assert.equal(rr.checklist.length, 9);
 
   // 单集长文本 → draft；单集短条目 → outline
   assert.equal(coach({stage: 'auto', text: draftBody(900, {ep: 1}).text}).stage, 'draft');
@@ -889,6 +896,10 @@ test('createCoach /api/coach/ai：未配置 400「请先配置平台模型」；
   assert.ok(captured.body.messages[0].content.includes('台词从源头掐短'));
   assert.ok(captured.body.messages[0].content.includes('1000-1200'));
   assert.ok(captured.body.messages[0].content.includes('第 N 集'));
+  // 纪要缺失项进入 AI system prompt：路线 B、提示词/记忆管理、审美标准在人、W8 两表
+  for (const kw of ['路线 B 多智能体流水线', '生成→监管→人审→定稿', 'skill/记忆文件', '清理工作目录', '审美标准在人', '自动替换词表', '检查词表']) {
+    assert.ok(captured.body.messages[0].content.includes(kw), `system prompt 应包含「${kw}」`);
+  }
   assert.equal(captured.body.messages[1].role, 'user');
   assert.ok(captured.body.messages[1].content.includes('检查结果'));
   assert.ok(captured.body.messages[1].content.includes('W6'));
@@ -967,4 +978,469 @@ test('correctScript 导出可独立使用（CRLF 保留换行风格）', () => {
   assert.equal(changes[0].rule, 'W2');
   assert.equal(changes[0].before, '张三：你好。', 'CRLF 下 before 不含 \\r');
   assert.throws(() => coach({stage: 'draft', text: 123}), /text must be a string/);
+});
+
+// ============ 统一 W7 口径（P0-2）============
+test('同一稿两接口 W7 结论一致：check W7 与 coach W7 同算法（第N集 / 场头 / 仅第N集）', async () => {
+  const {checkScript, episodeTextStats} = await import('./check.mjs');
+  const outlineBand = {min: 100};
+  const draftBand = {min: 800, max: 1200};
+
+  // (a) 第N集 + 场头 + 标题 + 人名 + 标记：check 与 coach 对 4 集给出完全相同的 W7 消息
+  const text = [
+    '第1集 重生归来',
+    '场 1-1 日 内 客厅',
+    `张三：${'一'.repeat(300)}。`,
+    `【动作／叙述】${'二'.repeat(100)}。`,
+    '第2集 再会',
+    `张三：${'三'.repeat(500)}。`,
+    '第3集：' + '甲'.repeat(150),
+    '第4集 ' + '乙'.repeat(150),
+  ].join('\n');
+  // 第1集：300+100=400；第2集：500；第3集（集纲型，冒号后计入）：150；第4集（无冒号，标题行不计）：0
+  assert.deepEqual(episodeTextStats(text).episodes.map((e) => [e.n, e.chars]), [[1, 400], [2, 500], [3, 150], [4, 0]]);
+  const ck = checkScript(text, {wordBand: draftBand}).warnings.filter((w) => w.rule === 'W7');
+  const cc = coach({stage: 'review', text, band: 'draft', targetEpisodes: 4}).issues.filter((i) => i.rule === 'W7');
+  assert.deepEqual(cc.map((i) => i.message), ck.map((w) => w.message));
+  assert.deepEqual(cc.map((i) => i.line), ck.map((w) => w.line));
+  assert.equal(cc.length, 4);
+
+  // (b) 同一稿：check 提纲口径 W7 与 coach draft + band=outline 的 W7 一致
+  const outlineText = ['第1集：' + '甲'.repeat(150), '第2集：' + '乙'.repeat(40), '第3集：' + '丙'.repeat(120)].join('\n');
+  const ck2 = checkScript(outlineText, {wordBand: outlineBand}).warnings.filter((w) => w.rule === 'W7');
+  const cc2 = coach({stage: 'draft', text: outlineText, band: 'outline', targetEpisodes: 3}).issues.filter((i) => i.rule === 'W7');
+  assert.deepEqual(cc2.map((i) => i.message), ck2.map((w) => w.message));
+  assert.equal(cc2.length, 1);
+  assert.match(cc2[0].message, /第 2 集正文 40 字，少于 100 字下限/);
+
+  // (c) 仅「第N集」无场头：两接口都产生 W7（旧 check 缺口已补齐）
+  const onlyEp = ['第1集', `张三：${'一'.repeat(50)}。`, '第2集', `李四：${'二'.repeat(900)}。`].join('\n');
+  const ck3 = checkScript(onlyEp, {wordBand: draftBand}).warnings.filter((w) => w.rule === 'W7');
+  const cc3 = coach({stage: 'draft', text: onlyEp, band: 'draft'}).issues.filter((i) => i.rule === 'W7');
+  assert.deepEqual(cc3.map((i) => i.message), ck3.map((w) => w.message));
+  assert.deepEqual(cc3.map((i) => i.message), ['单集字数出界：第 1 集正文 50 字，少于 800 字下限']);
+
+  // (d) 无「第N集」、按场头 X 归集：check W7 与 coach W7 一致
+  const scenes = [
+    '### 场 1-1（分场推断）｜开篇',
+    `【对白】陈然：${'一'.repeat(50)}。`,
+    '### 场 1-2（分场推断）｜续',
+    `【动作／叙述】${'二'.repeat(40)}。`,
+    '### 场 2-1（分场推断）｜次日',
+    `【对白】陈然：${'三'.repeat(20)}。`,
+  ].join('\n');
+  const ck4 = checkScript(scenes, {wordBand: draftBand}).warnings.filter((w) => w.rule === 'W7');
+  const cc4 = coach({stage: 'review', text: scenes, band: 'draft'}).issues.filter((i) => i.rule === 'W7');
+  assert.deepEqual(cc4.map((i) => i.message), ck4.map((w) => w.message));
+  assert.deepEqual(cc4.map((i) => i.line), [1, 5]);
+
+  // (e) 报告（无第N集/无场头）在 check 带 band 时也不产生 W7；coach 亦同
+  const reportText = '- 00:00:01,100 --> 00:00:03,000：沈知薇：你回来了\n- 00:00:03,100 --> 00:00:05,000：陈然：嗯，回来了';
+  assert.equal(checkScript(reportText, {wordBand: draftBand}).warnings.filter((w) => w.rule === 'W7').length, 0);
+  assert.equal(coach({stage: 'review', text: reportText, band: 'draft'}).issues.filter((i) => i.rule === 'W7').length, 0);
+});
+
+test('分集字数口径：场头/集标题/说话人前缀/【动作】等标记/标点不计入；O2 与 stats.episodes 用同一可见汉字数', () => {
+  // 剧本型：标题行「第1集 重生归来」与「第1集：标题」都不计；只算对白+动作的可见汉字
+  const scriptText = [
+    '第1集：重生归来',
+    '场 1-1 日 内 客厅',
+    `张三：${'一'.repeat(40)}，${'二'.repeat(10)}。`, // 50 个汉字；张三/标点不计
+    `【动作／叙述】${'三'.repeat(20)}。`, // 20 个汉字；标记不计
+  ].join('\n');
+  const r = coach({stage: 'outline', text: scriptText, targetEpisodes: 1});
+  assert.deepEqual(r.stats.episodes.map((e) => e.chars), [70]);
+  const o2 = r.issues.filter((i) => i.rule === 'O2');
+  assert.equal(o2.length, 1);
+  assert.match(o2[0].message, /约 70 字，少于 100 字下限/);
+
+  // 集纲型（无剧本结构）：「第1集：正文」冒号后的条目内容计入
+  const outlineText = ['第1集：' + '甲'.repeat(150), '第2集：' + '乙'.repeat(40)].join('\n');
+  const ro = coach({stage: 'outline', text: outlineText, targetEpisodes: 2});
+  assert.deepEqual(ro.stats.episodes.map((e) => [e.n, e.chars]), [[1, 150], [2, 40]]);
+  const o2b = ro.issues.filter((i) => i.rule === 'O2');
+  assert.equal(o2b.length, 1);
+  assert.match(o2b[0].message, /第 2 集字数不足：约 40 字/);
+
+  // 带标题/场头/人名/标记的 50 字对白不应被误算成 50+ 字：W7 消息里的数字即可见汉字数
+  const onlyEp = ['第1集 重生归来', '场 1-1 日 内 客厅', `张三：${'甲'.repeat(50)}。`].join('\n');
+  const w7 = coach({stage: 'draft', text: onlyEp, band: 'draft'}).issues.filter((i) => i.rule === 'W7');
+  assert.equal(w7.length, 1);
+  assert.match(w7[0].message, /第 1 集正文 50 字，少于 800 字下限/);
+});
+
+// ============ 正文/审稿集数写满与整稿截断（P1-4）============
+test('正文/审稿/auto：40 集贴入 targetEpisodes=70 → O1「集数未写满」；写满 40 集不报；W7 不误伤', () => {
+  const mk = (n, hanEach = 900) => Array.from({length: n}, (_, i) => `第${i + 1}集\n场 ${i + 1}-1 白天\n${'甲'.repeat(hanEach)}`).join('\n');
+  const text40 = mk(40);
+  for (const stage of ['draft', 'review', 'auto']) {
+    const r = coach({stage, text: text40, targetEpisodes: 70});
+    assert.equal(r.stage, stage === 'auto' ? 'draft' : stage);
+    const o1 = r.issues.filter((i) => i.rule === 'O1');
+    assert.equal(o1.length, 1, `${stage} 应报 1 条 O1`);
+    assert.equal(o1[0].level, 'warning');
+    assert.match(o1[0].message, /集数未写满：目标 70 集，仅检测到 40 集；请续写或确认是否只交部分/);
+    assert.ok(o1[0].suggestion.includes('续写') || o1[0].suggestion.includes('目标集数'));
+    assert.equal(r.issues.filter((i) => i.rule === 'W7').length, 0, '每集 900 字在 800-1200 内，不应有 W7');
+    assert.equal(r.issues.filter((i) => i.rule === 'O3').length, 0, '末集不短且无截断标记，不应有 O3');
+    assert.ok(r.hints.some((h) => h.includes('集数提醒：目标 70 集') && h.includes('检测到 40 集')), `${stage} hints 应同步集数提醒`);
+    assert.ok(r.checklist.some((t) => t.includes('写满目标集数')), `${stage} checklist 应同步集数写满`);
+  }
+  // 目标 40（等于实际集数）→ 不报 O1
+  const ok40 = coach({stage: 'draft', text: text40, targetEpisodes: 40});
+  assert.equal(ok40.issues.filter((i) => i.rule === 'O1').length, 0);
+  // 未显式给 targetEpisodes 时不叠加 O1（保持直接调用 coach 的旧行为）
+  assert.equal(coach({stage: 'draft', text: text40}).issues.filter((i) => i.rule === 'O1').length, 0);
+});
+
+test('末集显著过短（< 前面中位数 50%）或明确截断标记 → O3；正常「他犹豫了……」不报（O3 误报修复）', () => {
+  // 末集 200 字 vs 前面 900 字 → 明显过短
+  const ep = (i, len) => `第${i}集：${'甲'.repeat(len)}`;
+  const shortLast = [ep(1, 900), ep(2, 900), ep(3, 900), ep(4, 900), ep(5, 200)].join('\n');
+  const rShort = coach({stage: 'draft', text: shortLast, targetEpisodes: 5});
+  const o3 = rShort.issues.filter((i) => i.rule === 'O3');
+  assert.equal(o3.length, 1);
+  assert.match(o3[0].message, /疑似截断：最后一集（第 5 集）仅 200 字，明显短于前面各集（中位数 900 字）/);
+  assert.equal(o3[0].level, 'warning');
+  assert.ok(o3[0].suggestion.includes('续写') || o3[0].suggestion.includes('重写'));
+
+  // 正常结尾「他犹豫了……」：不报 O3（outline 与 draft 都不报）
+  const normalOutline = [ep(1, 150), ep(2, 150), ep(3, 150) + '他犹豫了……'].join('\n');
+  assert.equal(coach({stage: 'outline', text: normalOutline, targetEpisodes: 3}).issues.filter((i) => i.rule === 'O3').length, 0);
+  const normalDraft = [ep(1, 900), ep(2, 900), ep(3, 900) + '他犹豫了……'].join('\n');
+  assert.equal(coach({stage: 'draft', text: normalDraft, targetEpisodes: 3}).issues.filter((i) => i.rule === 'O3').length, 0);
+  // 正文里正常句尾「省略号」「未完成」同样不误报
+  for (const tailSentence of ['他说这只是省略号，作业未完成。', '故事未完的梦，留待明天。', '敬请期待续集，等待续写。', '他犹豫了……']) {
+    const normalWords = [ep(1, 900), ep(2, 900), ep(3, 900) + tailSentence].join('\n');
+    assert.equal(coach({stage: 'draft', text: normalWords, targetEpisodes: 3}).issues.filter((i) => i.rule === 'O3').length, 0, `正常结尾不应报截断：${tailSentence}`);
+  }
+
+  // 明确标记：独立省略号行 /（待续）/（未完）/TBC/（省略）/待补 都报 O3
+  const base = [ep(1, 150), ep(2, 150), ep(3, 150)];
+  const markers = ['……', '...', '（待续）', '（未完）', 'TBC', '（省略）', '待补'];
+  for (const marker of markers) {
+    const text = marker === '……' || marker === '...' ? [...base, marker].join('\n') : [...base.slice(0, 2), base[2] + marker].join('\n');
+    const r = coach({stage: 'outline', text, targetEpisodes: 3});
+    const got = r.issues.filter((i) => i.rule === 'O3');
+    assert.equal(got.length, 1, `标记「${marker}」应报 O3`);
+    assert.match(got[0].message, /疑似截断/);
+    assert.match(got[0].message, /未完信号/);
+  }
+  // 正文同样识别明确标记
+  const draftMarker = [ep(1, 900), ep(2, 900), ep(3, 900), '……'].join('\n');
+  const rdm = coach({stage: 'draft', text: draftMarker, targetEpisodes: 3});
+  assert.equal(rdm.issues.filter((i) => i.rule === 'O3').length, 1);
+});
+
+// ============ W1 边界保护（P2-10）============
+test('纠正：错名替换有边界，不误伤更长名称（「张叁丰」不被改成「张三丰」），且计数不含子串', () => {
+  const text = [
+    '第1集',
+    '张三：第一句。',
+    '张三：第二句。',
+    '张叁：第三句。',
+    '张叁丰推门进来。',
+    '张三：第四句。',
+  ].join('\n');
+  const r = coach({stage: 'draft', text, band: 'none'});
+  assert.equal(r.corrected.includes('张叁丰'), true, '更长名称「张叁丰」应保留');
+  assert.equal(r.corrected.includes('张三丰'), false, '不得把「张叁丰」改成「张三丰」');
+  assert.equal(r.corrected.includes('张叁：'), false, '说话人「张叁」应统一为「张三」');
+  assert.ok(r.corrected.includes('张三：第三句。'));
+  const w1 = r.changes.filter((c) => c.rule === 'W1');
+  assert.equal(w1.length, 1, '只有说话人行的「张叁」被替换');
+  assert.equal(w1[0].line, 4);
+  assert.equal(w1[0].before, '张叁');
+  assert.equal(w1[0].after, '张三');
+  assert.ok(w1[0].note.includes('全文「张三」3 次') && w1[0].note.includes('「张叁」1 次'), '「张叁丰」中的子串不计入次数');
+  assertChangesCorrespond(r, text);
+  assertIssueShape(r);
+
+  // 胜者名出现在更长名称内也不计数、不误改：张三丰不算「张三」出现
+  const t2 = ['第1集', '张三：甲。', '张三：乙。', '张叁：丙。', '张三丰推门进来。'].join('\n');
+  const r2 = coach({stage: 'draft', text: t2, band: 'none'});
+  const c2 = r2.changes.filter((c) => c.rule === 'W1');
+  assert.equal(c2.length, 1);
+  assert.ok(c2[0].note.includes('全文「张三」2 次') && c2[0].note.includes('「张叁」1 次'), c2[0].note);
+  assert.equal(r2.corrected.includes('张三丰'), true);
+  assertChangesCorrespond(r2, t2);
+
+  // 独立出现/动作行中的正常替换仍生效（张山推门进来 → 张三推门进来）
+  const t3 = ['第1集', '张三：甲。', '张三：乙。', '张三：丙。', '张山：丁。', '张山推门进来。'].join('\n');
+  const r3 = coach({stage: 'draft', text: t3, band: 'none'});
+  assert.ok(r3.corrected.includes('张三推门进来。'));
+  assert.equal(r3.corrected.includes('张山'), false);
+});
+
+// ============ 混合换行不变量（P1-5）============
+test('混合换行：changes=[] 时 corrected 逐字节等于原文；有改动时逐行保留原始 EOL', () => {
+  for (const raw of ['a\rb\r\nc\n', 'a\rb\r\nc', '第1集\n张三：你好。\r\n李四：再见。\r', '张三：你好。\r\n张三：你好。\n李四：好。', '第一行\r\n\r\n第三行\n']) {
+    const r = correctScript(raw);
+    if (r.changes.length === 0) assert.equal(r.corrected, raw, `无 change 时必须严格等于原文：${JSON.stringify(raw)}`);
+    assertChangesCorrespond(r, raw);
+  }
+  // 明确触发纠正时：逐行保留原换行符，不整体归一
+  const mixed = '第1集\r\n张三：然而此时我们走吧。\n张叁：你好。\r张三：第一句。\r\n张三：第一句。\n';
+  const r = correctScript(mixed);
+  assert.equal(r.corrected, '第1集\r\n张三：可这时我们走吧。\n张三：你好。\r张三：第一句。\r\n');
+  assert.ok(r.changes.length > 0);
+  assertChangesCorrespond(r, mixed);
+  // 长台词拆行：续行沿用该行原始换行符（此处为 CRLF），末行换行保留
+  const long = `第1集\r\n张三：${'我'.repeat(35)}。\r\n李四：好。\n`;
+  const rl = correctScript(long);
+  const lines = rl.corrected.split(/\r\n|\r|\n/);
+  assert.equal(rl.corrected.includes('\r\n'), true, '原有 CRLF 保留');
+  assert.equal(rl.corrected.endsWith('\n'), true);
+  assert.ok(lines.filter((l) => l.startsWith('张三：')).length >= 2, '长台词被拆成多行');
+  assertChangesCorrespond(rl, long);
+  // coach 端到端：混合换行 + 可纠正项
+  const rm = coach({stage: 'draft', text: mixed, band: 'none'});
+  assert.ok(rm.changes.length > 0);
+  assertChangesCorrespond(rm, mixed);
+  assert.equal(rm.corrected, r.corrected);
+});
+
+test('换行不变量 fuzz：200 组合换行随机文本（correctScript）+ 60 组 × 4 阶段（coach）均满足 changes 对应关系', () => {
+  // 确定性 PRNG（xorshift32），保证可复现
+  let seed = 0x9e3779b9;
+  const rand = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 0x100000000;
+  };
+  const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+  const EOLS = ['\n', '\r\n', '\r'];
+  const LINES = [
+    '第1集', '第2集 标题', '第1集：标题', '场 1-1 夜', '场 2-1 日',
+    '张三：你好。', '张三：你好。', '张叁：然而此时我们走吧。', '张山：' + '我'.repeat(35) + '。',
+    '张叁丰推门进来。', '张三推门进来。', '【动作／叙述】他缓缓抬头。',
+    '张三：  多空格。  ', '李四：TBD 待补。', 'a', 'abc', '', '第1集：甲甲甲甲',
+  ];
+  const makeText = () => {
+    const n = 1 + Math.floor(rand() * 9);
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      out += pick(LINES);
+      if (i < n - 1 || rand() < 0.7) out += pick(EOLS);
+    }
+    return out;
+  };
+
+  let emptyOk = 0;
+  for (let g = 0; g < 200; g++) {
+    const text = makeText();
+    const r = correctScript(text);
+    if (r.changes.length === 0) {
+      assert.equal(r.corrected, text, `fuzz#${g} 无 change 时 corrected 必须严格等于原文：${JSON.stringify(text)}`);
+      emptyOk += 1;
+    } else {
+      assert.notEqual(r.corrected, text, `fuzz#${g} 有 change 时 corrected 必须变化`);
+    }
+    assertChangesCorrespond({changes: r.changes, corrected: r.corrected}, text);
+  }
+  assert.ok(emptyOk > 0, 'fuzz 样本应覆盖无 change 的情况');
+
+  const stages = ['plan', 'outline', 'draft', 'review'];
+  for (let g = 0; g < 60; g++) {
+    const text = makeText();
+    for (const stage of stages) {
+      const r = coach({stage, text});
+      assertIssueShape(r);
+      if (r.stage === 'plan' || r.stage === 'outline') {
+        assert.equal(r.corrected, text, `${stage} 不做自动改写`);
+        assert.deepEqual(r.changes, []);
+      } else {
+        assertChangesCorrespond(r, text);
+      }
+    }
+  }
+});
+
+// ============ 数量上限（P1-3）============
+test('coach 上限：8000/4000 假名输入有界（issues≤1000、每规则≤200、changes≤1000）、快速、JSON 小', () => {
+  // 每行 40 字节、相邻台词交替不同（避免 W2）；人名两两编辑距离 1
+  const makeNames = (n) => {
+    const arr = [];
+    for (let i = 0; i < n; i++) arr.push(`张${String.fromCharCode(0x4e00 + i)}：这是一句台词内容${i % 2 ? '妙' : '好'}。`);
+    return arr.join('\n');
+  };
+  assert.equal(MAX_NAME_CANDIDATES, 120);
+  for (const n of [4000, 8000]) {
+    const text = makeNames(n);
+    const started = performance.now();
+    const r = coach({stage: 'draft', text, band: 'none', targetEpisodes: 70});
+    const ms = performance.now() - started;
+    const json = JSON.stringify(r);
+    const by = {};
+    for (const it of r.issues) by[it.rule] = (by[it.rule] || 0) + 1;
+    assert.ok(ms < 2000, `n=${n} 耗时 ${ms.toFixed(0)}ms 应 < 2s`);
+    assert.ok(r.issues.length <= MAX_ISSUES_TOTAL, `n=${n} issues ${r.issues.length} 应 ≤1000`);
+    for (const [rule, cnt] of Object.entries(by)) assert.ok(cnt <= MAX_ISSUES_PER_RULE, `${rule} ${cnt} 应 ≤200`);
+    assert.ok(r.changes.length <= MAX_CHANGES, `n=${n} changes ${r.changes.length} 应 ≤1000`);
+    assert.ok(by.W1 <= 200, `W1 告警 ${by.W1} 应 ≤200`);
+    assert.ok(Buffer.byteLength(json, 'utf8') < 10 * 1024 * 1024, `JSON 应 <10MB（实际 ${json.length}）`);
+    assert.ok(r.hints.some((h) => h.includes('说话人过多') && h.includes('120')), '应提示只统一前 120 个名字');
+    const w1Changes = r.changes.filter((c) => c.rule === 'W1');
+    assert.equal(w1Changes.length, 119, '前 120 个名字两两距离 1：119 个少数名被统一，其余名字（第 121 个起）不动');
+    assert.ok(r.corrected.startsWith('张一：这是一句台词内容好。'), '首个名字作为多数/首次出现正名保留');
+    assertChangesCorrespond(r, text);
+  }
+});
+
+test('coach 上限：名字超过 120 个时仅对首次出现的前 120 个做错名统一（其余不改、不计数）', () => {
+  // 前 120 个名字两两编辑距离 2；第 121 个「一二」与第 1 个「一一」编辑距离 1 → 不应被比对/统一
+  const names = [];
+  for (let i = 0; i < 120; i++) names.push(String.fromCharCode(0x4e00 + i) + String.fromCharCode(0x4e00 + ((i * 7) % 120)));
+  const text = [...names, '一二'].map((nm, i) => `${nm}：第${i}句。`).join('\n');
+  const r = coach({stage: 'draft', text, band: 'none'});
+  assert.equal(r.changes.filter((c) => c.rule === 'W1').length, 0, '第 121 个名字不应参与统一');
+  assert.equal(r.corrected, text);
+  assert.ok(r.hints.some((h) => h.includes('说话人过多') && h.includes('121')), '应提示说话人过多');
+  const w1 = r.issues.filter((i) => i.rule === 'W1');
+  assert.equal(w1.length, 1, '仅 1 条截断提示');
+  assert.match(w1[0].message, /说话人 121 个，超过 120 个上限，仅比对首次出现的 120 个/);
+  assert.equal(r.issues.filter((i) => i.rule === 'W7').length, 0);
+});
+
+test('coach 上限：changes 截断到 1000 处并附提示；每规则 issue ≤200、总 issue ≤1000', () => {
+  // 1000 行、每行 3 个自动替换词（然而/此时/进行）→ 3000 处 changes
+  const lines = Array.from({length: 1000}, (_, i) => `张三：然而此时我们必须进行反击${i}。`);
+  const text = lines.join('\n');
+  const started = performance.now();
+  const r = coach({stage: 'draft', text, band: 'none'});
+  const ms = performance.now() - started;
+  assert.ok(ms < 2000, `耗时 ${ms.toFixed(0)}ms`);
+  assert.equal(r.changes.length, MAX_CHANGES);
+  assert.equal(r.changes.length, 1000);
+  assert.ok(r.hints.some((h) => h.includes('自动纠正项过多（共 3000 处）') && h.includes('前 1000 处')), 'hints 应说明差异清单被截断');
+  assert.ok(r.issues.some((i) => i.rule === 'LIMIT' && i.message.includes('自动纠正项过多（共 3000 处）')), '应附 LIMIT 中文提示');
+  assert.ok(r.corrected.includes('可这时我们必须反击999。'), '纠正稿仍包含全部改动');
+  assertChangesCorrespond(r, text);
+  const by = {};
+  for (const it of r.issues) by[it.rule] = (by[it.rule] || 0) + 1;
+  for (const [rule, cnt] of Object.entries(by)) assert.ok(cnt <= MAX_ISSUES_PER_RULE, `${rule} ${cnt} 应 ≤200`);
+  assert.ok(r.issues.length <= MAX_ISSUES_TOTAL);
+  assert.equal(by.W8, 200, 'W8 每规则截断到 200');
+
+  // 多规则齐爆：W3/W5/检查 W8/自动 W8/W6 各 250 条 → 每规则 ≤200、总 issue ≤1000、含 LIMIT
+  const parts = [];
+  for (let i = 0; i < 250; i++) parts.push(`张三：TBD 第${i}句。`);
+  for (let i = 0; i < 250; i++) parts.push(`李四：禁词${i}。`);
+  for (let i = 0; i < 250; i++) parts.push(`王五：只见第${i}道身影。`);
+  for (let i = 0; i < 250; i++) parts.push(`赵六：然而第${i}次。`);
+  for (let i = 0; i < 250; i++) parts.push(`钱七：${'一'.repeat(35)}${i}。`);
+  const big = parts.join('\n');
+  const t0 = performance.now();
+  const rb = coach({stage: 'draft', text: big, band: 'none', banned: ['禁词']});
+  assert.ok(performance.now() - t0 < 2000);
+  const counts = {};
+  for (const it of rb.issues) counts[it.rule] = (counts[it.rule] || 0) + 1;
+  for (const [rule, cnt] of Object.entries(counts)) assert.ok(cnt <= MAX_ISSUES_PER_RULE, `${rule} ${cnt} 应 ≤200`);
+  assert.ok(rb.issues.length <= MAX_ISSUES_TOTAL, `总 issue ${rb.issues.length} 应 ≤1000`);
+  assert.ok(rb.issues.some((i) => i.rule === 'LIMIT' && i.message.includes('已截断')), '应附 LIMIT 提示');
+  assert.ok(counts.W3 <= 200 && counts.W5 <= 200 && counts.W8 <= 200 && counts.W6 <= 200);
+  assertIssueShape(rb);
+  assert.ok(rb.corrected.length > 0);
+});
+
+// ============ W8 两表标注（P2-9）============
+test('W8 两表不重叠并明确标注：检查词表仅提示不改稿；自动替换词表才自动改', async () => {
+  const {CHECK_BOOKISH_WORDS} = await import('./check.mjs');
+  assert.equal(CHECK_WORDS.length, 9);
+  assert.equal(AUTO_REPLACE_WORDS.length, 14);
+  assert.deepEqual(CHECK_WORDS, CHECK_BOOKISH_WORDS);
+  assert.deepEqual(AUTO_REPLACE_WORDS, [...BOOKISH_MAP.keys()]);
+  for (const w of CHECK_WORDS) assert.equal(BOOKISH_MAP.has(w), false, `「${w}」不应在自动替换词表`);
+  for (const w of AUTO_REPLACE_WORDS) assert.equal(CHECK_BOOKISH_WORDS.includes(w), false, `「${w}」不应在检查词表`);
+  assert.ok(W8_TABLE_NOTE.includes('检查词表（仅提示，不自动改）'));
+  assert.ok(W8_TABLE_NOTE.includes('自动替换词表（可自动改口语）'));
+
+  // 检查词表：只出 W8 提醒，不进入 changes，纠正稿保留原词
+  const t1 = ['第1集', '张三：只见他缓缓抬起头，嘴角勾起一抹冷笑。'].join('\n');
+  const r1 = coach({stage: 'draft', text: t1, band: 'none'});
+  const w8a = r1.issues.filter((i) => i.rule === 'W8');
+  assert.equal(w8a.length, 3, '只见/缓缓/嘴角勾起 各一条');
+  assert.ok(w8a.every((i) => i.message.includes('检查词表') && i.message.includes('仅提示')), '检查词表应标注仅提示');
+  assert.equal(r1.corrected, t1, '检查词表的词不被自动改');
+  assert.deepEqual(r1.changes, []);
+
+  // 自动替换词表：可自动改，消息标注自动替换词表
+  const t2 = ['第1集', '张三：然而此时我们走吧。'].join('\n');
+  const r2 = coach({stage: 'draft', text: t2, band: 'none'});
+  const w8b = r2.issues.filter((i) => i.rule === 'W8');
+  assert.equal(w8b.length, 2);
+  assert.ok(w8b.every((i) => i.message.includes('自动替换词表')));
+  assert.equal(r2.corrected, ['第1集', '张三：可这时我们走吧。'].join('\n'));
+  assert.equal(r2.changes.filter((c) => c.rule === 'W8').length, 2);
+
+  // 规则清单同步标注两表
+  const draftRules = COACH_RULES.find((x) => x.id === 'draft').checks;
+  const w8Rule = draftRules.find((c) => c.rule === 'W8');
+  assert.ok(w8Rule.desc.includes('检查词表（仅提示，不自动改）'));
+  assert.ok(w8Rule.desc.includes('自动替换词表（可自动改口语）'));
+  assert.ok(w8Rule.desc.includes('不重叠'));
+  const reviewW8 = COACH_RULES.find((x) => x.id === 'review').checks.find((c) => c.rule === 'W8');
+  assert.ok(reviewW8.desc.includes('检查词表（仅提示，不自动改）'));
+  assert.ok(reviewW8.desc.includes('自动替换词表（可自动改口语）'));
+  // 正文/审稿 hints 也说明两表
+  assert.ok(r1.hints.some((h) => h.includes('检查词表（仅提示，不自动改）') && h.includes('自动替换词表（可自动改口语）')));
+});
+
+// ============ 纪要缺失项（data §5.5）============
+test('纪要缺失项进入 hints/checklist：路线 B 多智能体、提示词/记忆管理、审美标准在人', () => {
+  const plan = coach({stage: 'plan', text: planFull});
+  const planHints = plan.hints.join('\n');
+  assert.match(planHints, /路线 B 多智能体流水线/);
+  assert.match(planHints, /生成→监管→人审→定稿/);
+  assert.match(planHints, /好用的对话固化成可复用流程/);
+  assert.match(planHints, /skill\/记忆文件并每次读取/);
+  assert.match(planHints, /清理工作目录/);
+  assert.match(planHints, /审美标准在人/);
+  const planCk = plan.checklist.join('\n');
+  assert.match(planCk, /生成→监管→人审→定稿/);
+  assert.match(planCk, /skill\/记忆文件/);
+  assert.match(planCk, /清理工作目录/);
+  assert.match(planCk, /审美标准/);
+
+  const outline = coach({stage: 'outline', text: [outlineEp(1, 150), outlineEp(2, 150)].join('\n'), targetEpisodes: 2});
+  assert.match(outline.hints.join('\n'), /路线 B/);
+  assert.match(outline.checklist.join('\n'), /审美标准/);
+
+  const draft = coach({stage: 'draft', text: ['第1集', '张三：你好。'].join('\n'), band: 'none'});
+  const draftHints = draft.hints.join('\n');
+  assert.match(draftHints, /路线 B 多智能体流水线/);
+  assert.match(draftHints, /生成→监管→人审→定稿/);
+  assert.match(draftHints, /好对话固化成流程/);
+  assert.match(draftHints, /skill\/记忆文件/);
+  assert.match(draftHints, /清理工作目录/);
+  assert.match(draftHints, /审美标准在人/);
+  assert.match(draftHints, /检查词表（仅提示，不自动改）/);
+  assert.match(draftHints, /自动替换词表（可自动改口语）/);
+  const draftCk = draft.checklist.join('\n');
+  assert.match(draftCk, /写满目标集数/);
+  assert.match(draftCk, /明确截断标记/);
+  assert.match(draftCk, /自己的剧本与审美标准/);
+  assert.match(draftCk, /skill\/记忆文件/);
+  assert.equal(draft.checklist.length, 8);
+
+  const review = coach({stage: 'review', text: ['第1集', '场 1-1 夜', '张三：你好。'].join('\n'), band: 'none'});
+  const reviewHints = review.hints.join('\n');
+  assert.match(reviewHints, /路线 B 多智能体流水线/);
+  assert.match(reviewHints, /提示词\/记忆管理/);
+  assert.match(reviewHints, /审美标准在人/);
+  const reviewCk = review.checklist.join('\n');
+  assert.match(reviewCk, /生成→监管→人审→定稿/);
+  assert.match(reviewCk, /写满目标集数/);
+  assert.match(reviewCk, /审美标准在人/);
+  assert.match(reviewCk, /skill\/记忆文件/);
+  assert.equal(review.checklist.length, 9);
+
+  // 规则表同步
+  const autoRule = COACH_RULES.find((x) => x.id === 'auto').checks[0];
+  assert.ok(autoRule.desc.includes('可见汉字'));
+  const draftRule = COACH_RULES.find((x) => x.id === 'draft');
+  const w7Rule = draftRule.checks.find((c) => c.rule === 'W7');
+  assert.ok(w7Rule.desc.includes('可见 CJK 汉字'));
+  assert.ok(w7Rule.desc.includes('与 /api/check W7 同一算法'));
 });

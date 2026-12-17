@@ -6,7 +6,7 @@
 // - Chapters: only public/free chapters are read; text is decoded and verified by
 //   public-text.mjs (canonical id, pay/lock flags, visible body, font sha256).
 import {readFileSync} from 'node:fs';
-import {getBookMeta, getChapterHtml} from './fanqie.mjs';
+import {getBookMeta, getChapterHtml, safeJson} from './fanqie.mjs';
 import {readPublicText} from './public-text.mjs';
 
 const ORIGIN = 'https://fanqienovel.com';
@@ -52,32 +52,8 @@ export function decodePua(input) {
   return {text, unknown, unknownChars: [...unknownChars]};
 }
 
-// The SSR state is a JS object literal; a few pages contain bare `undefined`
-// values (`"rankVersion":undefined`) that are not valid JSON. Replace only bare
-// `undefined` tokens outside strings, then parse as JSON.
-function safeJson(raw) {
-  let out = '';
-  for (let i = 0; i < raw.length;) {
-    if (raw[i] === '"') {
-      let j = i + 1;
-      while (j < raw.length) {
-        if (raw[j] === '\\') { j += 2; continue; }
-        if (raw[j] === '"') { j++; break; }
-        j++;
-      }
-      out += raw.slice(i, j);
-      i = j;
-      continue;
-    }
-    if (raw.startsWith('undefined', i) && !/[A-Za-z0-9_$]/.test(raw[i - 1] ?? '') && !/[A-Za-z0-9_$]/.test(raw[i + 9] ?? '')) {
-      out += 'null';
-      i += 9;
-      continue;
-    }
-    out += raw[i++];
-  }
-  return out;
-}
+// safeJson (tolerating bare `undefined` in SSR state) lives in fanqie.mjs so
+// both the rank pages and public book pages share the exact same parser.
 
 function stateOf(html) {
   if (typeof html !== 'string') return null;
@@ -96,18 +72,88 @@ function normalizeCategories(raw) {
   return {male: pick(raw?.male), female: pick(raw?.female)};
 }
 
-// The rank API has no tag field; many abstracts open with a bracketed tag list
-// such as 【甜宠+爽文+...】. Extract that leading bracket as tags, dropping
-// long author notes like 【欢迎投资，评分正在火速上涨中！】 (not real tags).
-function extractTags(abstract) {
-  const m = abstract.match(/^\s*[【\[]([^】\]]{1,120})[】\]]/);
-  if (!m) return [];
-  const inner = m[1].trim();
-  const parts = inner.split(/[+＋|｜、/／]/).map(t => t.trim()).filter(t => t && t.length <= 14);
-  // No tag separator + sentence punctuation means it is an author note, not tags.
-  if (parts.length <= 1 && /[，,。！？!?；;]/.test(inner)) return [];
-  return [...new Set(parts)].slice(0, 10);
+// The rank API has no official tag field; many abstracts open with bracketed
+// tag lists or author notes such as 【甜宠+爽文】 / 【评分刚出，会慢慢涨哦～】.
+// Extraction is heuristic, derived only from `abstract` (never from the site):
+//  - scan every bracketed block (【】/［］/[]/「」, up to 14), not just the first;
+//  - split on +＋|｜、/／➕ and drop obvious author notes / ratings / votes /
+//    group invites / word-count / serialization / copyright notes;
+//  - x/X/×/&/vs/and/* joins: short trope chains (≥3) become separate tags;
+//    two-person CP descriptions (A×B) go to `cpNote`, never into `tags`;
+//  - a length cap only applies to single segments without separators (author
+//    notes); parts that came from a separated list may be longer than 14 chars.
+// `tags` stays a de-duplicated string array, capped at 8 per book.
+const TAG_SEP = /[+＋|｜、/／➕]/;
+const CP_SEP = /\s*(?:(?:[xX×&*])|✖\uFE0F?|(?<![A-Za-z])(?:vs|and)(?![A-Za-z]))\s*/i;
+const TAG_NOTE_RE = /评分|开分|刚出|会涨|涨哦|求票|月票|推荐票|求收藏|求评论|求打赏|打赏|催更|加更|日更|更新|书友群|读者群|QQ群|微信群|群号|企鹅群|完结|万字|连载|入V|签约|新书|新文|预收|预售|预约|排雷|避雷|慎入|勿入|不喜勿喷|不喜勿入|介意|感谢|谢谢|鞠躬|作者|简介|文案|又名|改编|短剧|漫剧|有声|听书|实体书|出版|版权|已上线|上线|演播|纯属虚构|虚构|灵感|参考|科普|干货|知识|分享|讨论|交流|慎点|慎读|正文完|番外|彩蛋|上架|开文|存稿|弃文|爆更|打卡|指南|小剧场|注：|注:|食用|阅读|作话|作者有话说|题外话|请勿|博君|仅供|纯手搓|手搓|无AI|非AI|入坑|不亏|安利|强推|力荐|推文|书单|同人|漫改|广播剧|影视|预告|已完结/;
+const TAG_PUNCT_RE = /[，,。！？!?；;：:]/;
+const TAG_SENTENCE_SEP = /[，,。；;]/;
+const TAG_PERSONA_RE = /(?:男主|女主|男配|女配|太子爷|太子|王爷|帝王|皇帝|权臣|世子|少爷|小姐|大小姐|千金|小寡妇|寡妇|大佬|总裁|老板|医生|律师|教授|同学|上司|特助|秘书|保镖|军官|首长|将军|首富|美人|小白花|乖乖女|作精|反派|糙汉|妹宝|姐姐|哥哥|弟弟|妹妹|养女|权贵|小狼狗|小奶狗|娇妻|宠妃|王妃|丞相|首辅|督军|厂长|知青|村长|宫女|丫鬟|殿下|公主|皇子|侯爷|夫人|太太|老公|老婆|男友|女友|前夫|前妻|闺蜜|小叔|大叔|竹马|青梅|校草|校花|学霸|学神|影帝|影后|明星|主播|厨师|司机|管家|师父|师尊|徒弟|师兄|师姐|师弟|师妹|魔尊|仙尊|妖王|鬼王|神医|毒医|杀手|刺客|佣兵|兵王|战神|赘婿|女婿|儿媳|婆婆|公公|岳母|岳父|继母|继父|后妈|后爸|奶爸|宝妈|萌宝|崽崽|团子|小包子)/;
+const TAG_BRACKET_RE = /【([^】]{1,120})】|［([^］]{1,120})］|\[([^\]]{1,120})\]|「([^」]{1,120})」/g;
+const cleanTag = s => s.replace(/^[\s"'“”‘’]+|[\s"'“”‘’。！!～~、，,;；]+$/g, '').trim();
+const stripTrailingParen = s => s.replace(/[（(][^）)]{1,40}[）)]\s*$/g, '').trim();
+const looksLikeTagNote = s => !s || TAG_NOTE_RE.test(s) || /[《》]/.test(s);
+const cpHead = s => {const cleaned = stripTrailingParen(s); return (cleaned.split(TAG_SENTENCE_SEP)[0] || s).trim()};
+
+function collectCp(raw, add, cpNotes) {
+  const cp = raw.split(CP_SEP).map(s => cleanTag(s)).filter(Boolean);
+  if (cp.length < 2) {
+    const one = cp[0] && cleanTag(stripTrailingParen(cp[0]));
+    if (one && !looksLikeTagNote(one) && one.length <= 24) add(one);
+    return;
+  }
+  // Trope chains such as 强取豪夺x追妻火葬场x暧昧拉扯 → separate tags.
+  if (cp.length >= 3 && cp.every(x => x.length <= 10 && !TAG_PUNCT_RE.test(x) && !looksLikeTagNote(x))) {
+    for (const x of cp) add(x);
+    return;
+  }
+  // A×B character pair: keep as CP note, never mislabel it as a genre tag.
+  const clean = cp.map(x => cpHead(x)).filter(Boolean);
+  if (clean.length >= 2) cpNotes.push(clean.join('×'));
 }
+
+export function extractTagInfo(abstract) {
+  if (typeof abstract !== 'string' || !abstract) return {tags: [], cpNote: ''};
+  const tags = [], cpNotes = [];
+  const add = t => { const c = cleanTag(t); if (c && !tags.includes(c)) tags.push(c); };
+  let blocks = 0;
+  for (const m of abstract.matchAll(TAG_BRACKET_RE)) {
+    if (++blocks > 14) break;
+    const inner = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim();
+    if (!inner) continue;
+    // Long narrative / author paragraphs are not tag lists.
+    if (inner.length > 80 && /[。；;]/.test(inner)) continue;
+    const rawParts = inner.split(TAG_SEP).map(x => x.trim()).filter(Boolean);
+    // Body-text emphasis brackets (【心仪榜】/【小剧场】) usually appear after the
+    // leading tag area; only accept grouped tag/CP blocks there.
+    if (m.index > 150 && (rawParts.length < 2 || TAG_PUNCT_RE.test(inner) || inner.length > 40)) continue;
+    if (rawParts.length === 1) {
+      const part = rawParts[0];
+      if (CP_SEP.test(part)) { collectCp(part, add, cpNotes); continue; }
+      const cleaned = cleanTag(stripTrailingParen(part));
+      if (!cleaned || looksLikeTagNote(cleaned) || TAG_PUNCT_RE.test(cleaned) || cleaned.length > 14) continue;
+      add(cleaned);
+      continue;
+    }
+    // Two persona phrases joined by + (正（闷）经（骚）男主＋微病娇软萌女主) describe a CP pair.
+    if (rawParts.length === 2 && rawParts.every(x => TAG_PERSONA_RE.test(x)) && rawParts.every(x => x.length <= 18) && !rawParts.some(x => looksLikeTagNote(x))) {
+      const cp = rawParts.map(x => cpHead(x)).filter(Boolean);
+      if (cp.length >= 2) cpNotes.push(cp.join('×'));
+      continue;
+    }
+    for (const raw of rawParts) {
+      const part = raw.trim();
+      if (!part) continue;
+      if (CP_SEP.test(part)) { collectCp(part, add, cpNotes); continue; }
+      const cleaned = cleanTag(stripTrailingParen(part));
+      if (!cleaned || looksLikeTagNote(cleaned) || TAG_PUNCT_RE.test(cleaned) || cleaned.length > 24) continue;
+      add(cleaned);
+    }
+  }
+  return {tags: tags.slice(0, 8), cpNote: [...new Set(cpNotes)].slice(0, 4).join('；')};
+}
+
+export function extractTags(abstract) { return extractTagInfo(abstract).tags; }
 
 function normalizeBook(item, index) {
   const id = String(item?.bookId ?? '').trim();
@@ -119,6 +165,7 @@ function normalizeBook(item, index) {
   const unknownGlyphs = name.unknown + author.unknown + abstract.unknown + lastChapterTitle.unknown;
   const readCount = intOf(item.read_count) ?? intOf(item.readCount);
   const cover = typeof item.thumbUri === 'string' && /^https:\/\//.test(item.thumbUri) ? item.thumbUri : '';
+  const tagInfo = extractTagInfo(abstract.text);
   return {
     book: {
       rank: intOf(item.currentPos) ?? index + 1,
@@ -126,7 +173,9 @@ function normalizeBook(item, index) {
       name: name.text,
       author: author.text,
       abstract: abstract.text,
-      tags: extractTags(abstract.text),
+      tags: tagInfo.tags,
+      ...(tagInfo.cpNote ? {cpNote: tagInfo.cpNote} : {}),
+      tagsSource: 'abstract',
       readCount,
       wordNumber: intOf(item.wordNumber),
       cover,
@@ -310,6 +359,7 @@ export function createFanqieRank({s, dir} = {}) {
       rank: rankMold, rankName: RANK_NAMES[rankMold],
       page, pageSize, pages: total > 0 ? Math.ceil(total / pageSize) : 0,
       total, books, unknownGlyphs, source,
+      tagsSource: 'abstract', tagsNote: '简介启发式，非官网标签',
     };
   }
 
@@ -320,6 +370,9 @@ export function createFanqieRank({s, dir} = {}) {
     let meta;
     try { meta = await loadMeta(id); }
     catch { throw new Fail('未取得番茄公开书目，请核对书号或稍后再试。'); }
+    // Tags are heuristic only: extracted from the public abstract, never the site's official tags.
+    // getBookMeta exposes the raw abstract; decode PUA glyphs before extraction so tags stay clean.
+    const tagInfo = typeof meta.abstract === 'string' && meta.abstract ? extractTagInfo(decodePua(meta.abstract).text) : {tags: [], cpNote: ''};
     return {
       id: meta.id,
       title: meta.title,
@@ -328,6 +381,10 @@ export function createFanqieRank({s, dir} = {}) {
       value: meta.value,
       metric: meta.metric,
       chapters: meta.chapters.map((c, i) => ({n: i, itemId: c.itemId, title: c.title, locked: c.locked})),
+      tags: tagInfo.tags,
+      ...(tagInfo.cpNote ? {cpNote: tagInfo.cpNote} : {}),
+      tagsSource: 'abstract',
+      tagsNote: '简介启发式，非官网标签',
     };
   }
 

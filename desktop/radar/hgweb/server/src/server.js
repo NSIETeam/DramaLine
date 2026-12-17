@@ -606,13 +606,23 @@ class Server {
         return;
       }
       const info = await urlInfo(vid);
-      if (info.url === null || info.url === undefined) {
+      const hasUrl = info.url !== null && info.url !== undefined && info.url !== '';
+      // 只有 BVC2 片源时没有可用直链，但 codec/playable/detail 正是前端做
+      // 「本集仅 ByteVC2、请下载后本地播放」提示所需的字段；不能在这里一律
+      // 404「无直链」，否则 BVC2 结论会被吞掉。
+      if (!hasUrl && info.playable !== false) {
+        // 上游取流失败（空响应/限流/熔断等）与「上游确实没给直链」区分开：
+        // 前者带 detail 返回 502，便于调用方如实展示原因；后者保留 404。
+        if (info.error) {
+          Res.fail(req, res, 502, info.error);
+          return;
+        }
         Res.fail(req, res, 404, '无直链');
         return;
       }
       const m = Json.obj();
       m.vid = vid;
-      m.url = info.url;
+      if (hasUrl) m.url = info.url;
       m.size = info.size;
       m.definition = info.definition;
       m.codec = info.codec;
@@ -783,10 +793,24 @@ class Server {
     let vid = q.vid;
     let filename = null;
 
+    // 兜底：vid/series_id 只接受纯数字（见 stream.js cachePaths 的路径穿越防护）。
+    // 上层 theater 已做更严的 8–30 位校验；这里保证直接调用 hgweb 时也不会把
+    // 分隔符/`..`/绝对路径带进缓存路径或上游取流。
+    if (vid !== undefined && vid !== null && vid !== '') {
+      if (!/^\d{1,30}$/.test(String(vid))) {
+        Res.fail(req, res, 400, '分集编号无效');
+        return;
+      }
+    }
+
     if (vid === undefined || vid === null || vid === '') {
       const sid = q.series_id;
       if (sid === undefined || sid === null || sid === '') {
         Res.fail(req, res, 400, '需 series_id+ep 或 vid');
+        return;
+      }
+      if (!/^\d{1,30}$/.test(String(sid))) {
+        Res.fail(req, res, 400, '剧集编号无效');
         return;
       }
       const meta = await Client.getEpisodes(sid);
@@ -864,6 +888,9 @@ async function urlInfo(vid) {
     // 同一句失败在整剧下载 / 批量预热时会刷几十遍，交给 Guard 节流：
     // 首次告警 + 每 60 秒最多一条汇总，其余只计数。
     Guard.warn('取直链失败 (' + vid + '): ' + (e && e.message ? e.message : e));
+    // 保留失败原因供 /video_url 区分「上游取流失败(502+detail)」与「确实无直链(404)」；
+    // /play 列表仍按无直链处理（不影响既有字段）。
+    info.error = String(e && e.message !== undefined && e.message !== null ? e.message : e);
   }
   return info;
 }
