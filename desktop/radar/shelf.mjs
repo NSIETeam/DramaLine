@@ -1,12 +1,12 @@
 import {unzipSync} from 'fflate';
 import {posix} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
+import {readPublicText} from './public-text.mjs';
+import {getBookMeta,getChapterHtml} from './fanqie.mjs';
 import {splitBook,adaptChapter} from './book.mjs';
 import {day} from './radar.mjs';
 import {publicFile} from './media.mjs';
-const glyphmapPath=fileURLToPath(new URL('fanqie-glyphmap.json',import.meta.url));
+
 
 const MAX=16*1024*1024;
 function decode(bytes){
@@ -81,47 +81,45 @@ export function createShelf(s){
   if(p==='/api/fanqieText'){
    if(q.get('offline')==='1')return fail('请先关闭页面离线');
    if(fanqieBusy)return fail('已有正文获取任务进行中');
+   if(q.get('authorized')!=='1')return fail('请先确认有权使用这些公开章节');
+   const start=Number(q.get('start')),count=Number(q.get('count'));
+   if(!/^\d{8,22}$/.test(id)||!Number.isInteger(start)||start<0||!Number.isInteger(count)||count<1||count>20)return fail('请选择 1 至 20 章');
    fanqieBusy=true;
    const job={id:randomUUID(),status:'running',startedAt:new Date().toISOString(),steps:[]};
-   const step=(name,status='running',detail='')=>{job.steps.push({name,status,detail,at:new Date().toISOString()});s.put('job',job.id,job)};
-   s.put('job',job.id,job);
+   const step=(name,status,detail)=>{job.steps.push({name,status,detail,at:new Date().toISOString()});s.put('job',job.id,job)};
+   step('读取目录','running','仅核验官网公开章节');
    (async()=>{
     try{
-     step('读取番茄目录');const fanqie=await import('./fanqie.mjs');const meta=await fanqie.getBookMeta(id);
-     const free=meta.chapters.filter(c=>!c.locked),lockedCount=meta.chapters.length-free.length;
-     if(!free.length)throw Error('该书暂无可获取的公开章节');
-     step('读取番茄目录','done',`${meta.title} · 公开 ${free.length} 章 · 锁定 ${lockedCount} 章仅登记不获取`);
-     step('准备字形映射');const fmod=await import('./fanqie-font.mjs');
-     const glyphmap=JSON.parse(await readFile(glyphmapPath,'utf8'));
-     const hash=sig=>createHash('sha256').update(sig).digest('hex').slice(0,16);
-     step('准备字形映射','done',`${Object.keys(glyphmap).length} 个轮廓指纹`);
-     const fontCache=new Map();
-     const decode=async html=>{
-      const paras=fanqie.chapterParagraphs(html),url=fanqie.fontUrl(html);let unknown=0;
-      if(!url||!paras.some(x=>/[\uE000-\uF8FF]/.test(x)))return {text:paras.join('\n'),unknown};
-      let f=fontCache.get(url);
-      if(!f){const buf=Buffer.from(await (await fetch(url,{signal:AbortSignal.timeout(15000)})).arrayBuffer());f=fmod.subsetGlyphMap(buf);fontCache.set(url,f)}
-      const text=paras.map(line=>line.replace(/[\uE000-\uF8FF]/g,ch=>{
-       const gid=f.puaToGid.get(ch.codePointAt(0)),sig=gid!=null&&f.gidSignature.get(gid),cp=sig&&glyphmap[hash(sig)];
-       if(cp)return String.fromCodePoint(cp);unknown++;return ch;
-      })).join('\n');return {text,unknown};
-     };
-     const bookKey='fq-'+id;
-     for(const [i,c] of free.entries()){
-      step(`正文 ${i+1}/${free.length}`,'running',c.title);
-      try{const html=await fanqie.getChapterHtml(c.itemId);const {text,unknown}=await decode(html);
-       if(!text.trim())throw Error('章节正文为空');s.put('chapter',`${bookKey}:${i}`,{title:c.title,text});
-       job.steps.at(-1).status='done';job.steps.at(-1).detail=`${c.title} · ${text.length} 字${unknown?` · 未识别字形 ${unknown}`:''}`;s.put('job',job.id,job);
-      }catch(e){job.steps.at(-1).status='error';job.steps.at(-1).detail=String(e.message||e).slice(0,120);s.put('job',job.id,job)}
-      await new Promise(r=>setTimeout(r,350));
+     const meta=await getBookMeta(id),selected=meta.chapters.slice(start,start+count);
+     const free=selected.filter(c=>!c.locked);if(!free.length)throw Error('范围内没有可读的免费章节');
+     job.skippedLocked=selected.length-free.length;job.failed=[];
+     const batch=[];
+     for(const c of free){
+      const cacheKey=id+':'+c.itemId;
+      try{
+       let ch=s.get('publicChapter',cacheKey);
+       if(!ch){
+        const html=await getChapterHtml(c.itemId);
+        if(!html.includes('href="https://fanqienovel.com/reader/'+c.itemId+'"'))throw Error('章节号不一致');
+        const text=await readPublicText(html);
+        if(text.length>100000)throw Error('章节超长');
+        ch={title:c.title,text,itemId:c.itemId,order:c.order};s.put('publicChapter',cacheKey,ch);
+        if(free.length>1)await new Promise(resolve=>setTimeout(resolve,500));
+       }
+       batch.push(ch);step(c.title,'done',`已核验 ${ch.text.length} 字符`);
+      }catch(e){job.failed.push(c.order);step(c.title,'error','未能确认全文或字体，未入库');if(/HTTP (403|429)/.test(e.message))break}
      }
-     const fetched=job.steps.filter(x=>x.name.startsWith('正文')&&x.status==='done').length;
-     if(!fetched)throw Error('公开章节获取失败，未写入任何章节');
-     s.put('bookMeta',bookKey,{id:bookKey,title:meta.title,total:fetched,done:fetched,status:'done',at:new Date().toISOString(),
-      provenance:{source:'番茄公开章节',fanqieId:id,skippedLocked:lockedCount,fetched,metric:meta.metric,value:meta.value}});
-     step('入库','done',`${meta.title} · ${fetched} 章已存本机，正文来自官网公开章节，仅限有权使用`);
-     job.status='done';job.bookKey=bookKey;s.put('job',job.id,job);
-    }catch(e){job.status='error';job.error=String(e.message||e).slice(0,180);s.put('job',job.id,job)}
+     if(!batch.length)throw Error('该范围未取得可靠公开正文，请换章或导入授权文件');
+     const bookKey='fq-'+id+'-'+createHash('sha256').update(batch.map(x=>x.itemId).join(',')).digest('hex').slice(0,16);
+     if(!get(bookKey)){
+      s.db.exec('BEGIN IMMEDIATE');try{
+       batch.forEach((c,i)=>s.put('chapter',key(bookKey,i),c));
+       save({id:bookKey,title:`${meta.title} · ${batch[0].order}–${batch.at(-1).order} 章（实收 ${batch.length} 章）`,total:batch.length,done:0,status:'idle',at:new Date().toISOString(),provenance:{source:'番茄公开章节',fanqieId:id,orders:batch.map(x=>x.order),skippedLocked:job.skippedLocked}});
+       s.db.exec('COMMIT');
+      }catch(e){s.db.exec('ROLLBACK');throw e}
+     }
+     job.bookKey=bookKey;job.fetched=batch.length;job.missing=free.length-batch.length;job.status='done';step('入库','done',`已收 ${batch.length} 章`);
+    }catch(e){job.status='error';job.error=/[一-龥]/.test(e.message)?e.message.slice(0,130):'正文获取失败，请稍后重试';s.put('job',job.id,job)}
     finally{fanqieBusy=false}
    })();
    return send({jobId:job.id});

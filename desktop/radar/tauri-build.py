@@ -30,6 +30,8 @@ out = build / ("红果研究台.app" if mac else "HongguoRadar")
 target = (out / "Contents/Resources" if mac else out) / "runtime"
 target.mkdir(parents=True, exist_ok=False)
 for f in [
+    "public-text.mjs",
+    "public-font.json",
     "insights.mjs",
     "desk.js",
     "book.mjs",
@@ -102,8 +104,8 @@ if mac:
                 "CFBundleDisplayName": "红果研究台",
                 "CFBundleIdentifier": "cn.dramaline.hongguo.tauri",
                 "CFBundlePackageType": "APPL",
-                "CFBundleVersion": "4",
-                "CFBundleShortVersionString": "0.3.1",
+                "CFBundleVersion": "5",
+                "CFBundleShortVersionString": "0.4.0",
                 "LSMinimumSystemVersion": "14.0",
                 "NSHighResolutionCapable": True,
                 "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},

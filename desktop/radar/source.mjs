@@ -30,12 +30,12 @@ export async function lookup(s,q,offline){
  return {items:s.all('series').filter(t=>t.title.includes(q)).sort((a,b)=>Number(!!s.get('episodes',b.id))-Number(!!s.get('episodes',a.id))||a.title.length-b.title.length).slice(0,80),warning};
 }
 export async function series(s,id,offline){const info=s.get('series',id);if(!info)throw Error('请先搜索剧名');let warning='';let episodes=s.get('episodes',id);
- if(!offline&&!episodes)try{const c=await sdk();const list=[];let cursor;for(let i=0;i<25;i++){const r=await c.listEpisodes(id,{cursor});list.push(...r.items.map(({id,number,title})=>({id,number,title})));if(!r.has_more)break;if(!r.cursor||r.cursor===cursor||i===24)throw Error();cursor=r.cursor}if(list.length){episodes=list;s.put('episodes',id,list)}}catch{warning='分集查询失败，请稍后重试。'}
- return {title:info.title,episodes:episodes??[],warning:warning||(!episodes?'本机尚未缓存分集。':'')};}
+ if(!offline&&(!episodes?.length||Date.now()-(s.get('episodeTime',id)||0)>21600000))try{const c=await sdk();const list=[];let cursor;for(let i=0;i<25;i++){const r=await c.listEpisodes(id,{cursor});list.push(...r.items.map(({id,number,title})=>({id,number,title})));if(!r.has_more)break;if(!r.cursor||r.cursor===cursor||i===24)throw Error();cursor=r.cursor}if(list.length){episodes=[...new Map(list.map(x=>[x.id,x])).values()].sort((a,b)=>a.number-b.number);s.put('episodes',id,episodes);s.put('episodeTime',id,Date.now());s.put('series',id,{...info,episodeCount:episodes.length})}}catch{warning=episodes?.length?'联网更新失败，正在使用已缓存目录。':'分集查询失败，请稍后重试。'}
+ return {title:info.title,episodes:episodes??[],warning:warning||(!episodes?.length?(offline?'尚未缓存分集，可点击联网获取。':'平台未返回可用目录，请重试。'):'')};}
 export async function comments(s,id,ep){const c=await sdk();const set=new Map();let cursor,partial=false;for(let i=0;i<40;i++){
  const r=await c.listDanmaku(id,ep,{cursor});for(const {id,text,offset_ms} of r.items??[])set.set(id||`${offset_ms}:${text}`,{id,text,offset_ms});if(!r.has_more)break;if(!r.cursor||cursor===r.cursor||i===39){partial=true;break}cursor=r.cursor}
  const obj={at:new Date().toISOString(),partial,comments:[...set.values()]};s.put('comments',`${id}:${ep}`,obj);return {count:set.size,partial}}
-export async function prefetchEpisodes(s,limit=8){
+export async function prefetchEpisodes(s,limit=30){
  let done=0;
  for(const r of s.state().rows.filter(x=>x.onChart&&!s.get('episodes',x.id))){
   if(done>=limit)break;
