@@ -68,7 +68,11 @@ for f in [
 ]:
     shutil.copy2(f, target / f)
 if (root / "hgweb").is_dir():
-    shutil.copytree("hgweb", target / "hgweb", ignore=shutil.ignore_patterns(".DS_Store", "stream-cache", "download", "apikeys.json"))
+    shutil.copytree(
+        "hgweb",
+        target / "hgweb",
+        ignore=shutil.ignore_patterns(".DS_Store", "stream-cache", "download", "apikeys.json"),
+    )
 if (root / "hits-data").is_dir():
     shutil.copytree("hits-data", target / "hits-data", ignore=shutil.ignore_patterns(".DS_Store"))
 elif (root / "hits-data.tar.xz").is_file():
