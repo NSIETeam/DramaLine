@@ -631,7 +631,7 @@
     add('阻断', st.blocking != null ? st.blocking : 0);
     add('提醒', st.warning != null ? st.warning : 0);
     add('提示', st.info != null ? st.info : 0);
-    add('汉字数', fmtNum(st.chars != null ? st.chars : 0));
+    add('全文可见汉字（非分集 W7 口径）', fmtNum(st.chars != null ? st.chars : 0));
     add('非空行', fmtNum(st.lines != null ? st.lines : 0));
     add('分集数', fmtNum(st.episodeCount != null ? st.episodeCount : 0));
     add('超30字台词', fmtNum(st.longLines != null ? st.longLines : 0));

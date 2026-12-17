@@ -305,7 +305,7 @@ function renderTopicTrend(){const root=$('topicTrend');root.replaceChildren();le
  const topicsWithHistory=Number.isFinite(state.topicsWithHistory)?state.topicsWithHistory:arch.length;
  const dramaCount=Number.isFinite(state.dramaCount)?state.dramaCount:state.rows.filter(r=>r.onChart&&(r.archive||[]).length).length;
  const todayDramas=Number.isFinite(state.todayDramas)?state.todayDramas:0;
- root.append(node('small',`${topicsWithHistory} 个题材有档案 / ${currentCount} 部中 ${dramaCount} 部已补录 / 当日 ${todayDramas} 部 / 每日 ${range[0]||'—'}–${range[1]||'—'} 部；仅样本内参考，不代表全榜；折线各行独立纵轴，仅看走势；本机连续≥2天后切换为本机占比走势。`,'hint topic-trend-note'));
+ root.append(node('small',`${topicsWithHistory} 个题材有档案 / ${currentCount} 部中 ${dramaCount} 部已补录 / 当日 ${todayDramas} 部 / 每日 ${range[0]||'—'}–${range[1]||'—'} 部；仅样本内参考，不代表全榜；折线各行独立纵轴，仅看走势；本机连续≥2天后切换为本机样本内占比视图（非全榜）。`,'hint topic-trend-note'));
  const values=arch.flatMap(t=>(t.history||[]).map(p=>p.avg)).filter(Number.isFinite);
  const maxAvg=Math.max(...values,1);
  for(const t of arch){const hs=t.history||[],last=hs.at(-1)||{};const n=Number.isFinite(last.n)?last.n:0,hasAvg=n>0&&Number.isFinite(last.avg),days=hs.length;const row=node('button',null,'topic-trend-row');

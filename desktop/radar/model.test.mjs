@@ -136,8 +136,10 @@ test('__CLEAR__ 清空运行时 key；无 env 时未配置，有 env 时按「�
   assert.equal(isConfigured(s), false);
   assert.equal(s.get('setting', 'model').apiKey, '');
 
-  // 清空后如环境变量仍提供 key，则回退 env（运行时配置优先，其次 env）；source 标为 env（当前 key 来自环境变量）
+  // 清空后如环境变量仍提供 key（且 env 配置的接口地址与运行时 baseUrl 同 origin），则回退 env；
+  // source 标为 env（当前 key 来自环境变量）。
   process.env.RADAR_MODEL_API_KEY = KEY;
+  process.env.RADAR_MODEL_BASE_URL = 'https://api.example.com/v1';
   const fallback = getConfig(s);
   assert.equal(fallback.hasKey, true);
   assert.equal(fallback.configured, true);
@@ -146,6 +148,11 @@ test('__CLEAR__ 清空运行时 key；无 env 时未配置，有 env 时按「�
   assert.equal(fallback.model, 'm1');
   assert.equal(fallback.keyTail, 'abcd');
   assert.equal(JSON.stringify(fallback).includes(KEY), false);
+
+  // 若 env 的接口地址与运行时 baseUrl 不同 origin，则 env Key 不会被用于运行时地址（防共享 Key 外送）
+  delete process.env.RADAR_MODEL_BASE_URL;
+  assert.equal(getConfig(s).hasKey, false);
+  process.env.RADAR_MODEL_BASE_URL = 'https://api.example.com/v1';
 
   // 重新传入新 key 后恢复
   const again = saveConfig(s, {baseUrl: 'https://api.example.com/v1', model: 'm1', apiKey: 'sk-new-key-9999'});
@@ -397,10 +404,12 @@ test('baseUrl origin 变化时不得沿用旧 Key：同 origin 保留，换 host
   assert.equal(moved.keyTail, '9999');
   assert.equal(moved.baseUrl, 'https://api.example.com/v1');
   assert.equal(s.get('setting', 'model').apiKey, 'sk-new-key-9999');
-  // 换 host + __CLEAR__ 仍可清空
-  const cleared = saveConfig(s, {baseUrl: 'https://another.example.com/v1', model: 'm2', apiKey: '__CLEAR__'});
+  // 换 host + __CLEAR__ 也不得跳过校验（否则 env/旧 Key 可能被发往新地址）
+  assert.throws(() => saveConfig(s, {baseUrl: 'https://another.example.com/v1', model: 'm2', apiKey: '__CLEAR__'}), /重新填写 API Key/);
+  // 正确流程：先在原地址清空 Key，再换 host（此时已无旧 Key，无需重填）
+  const cleared = saveConfig(s, {baseUrl: 'https://api.example.com/v1', model: 'm2', apiKey: '__CLEAR__'});
   assert.equal(cleared.hasKey, false);
-  assert.equal(cleared.baseUrl, 'https://another.example.com/v1');
+  assert.equal(cleared.baseUrl, 'https://api.example.com/v1');
   assert.equal(s.get('setting', 'model').apiKey, '');
   // 旧配置没有 Key 时，换 host 无需重填
   const noKey = saveConfig(s, {baseUrl: 'http://localhost:11435/v1', model: 'm2'});
@@ -412,9 +421,31 @@ test('baseUrl origin 变化时不得沿用旧 Key：同 origin 保留，换 host
   process.env.RADAR_MODEL_API_KEY = KEY;
   process.env.RADAR_MODEL_BASE_URL = 'https://api.example.com/v1';
   assert.throws(() => saveConfig(s2, {baseUrl: 'https://other.example.com/v1', model: 'm'}), /重新填写 API Key/);
+  assert.throws(() => saveConfig(s2, {baseUrl: 'https://other.example.com/v1', model: 'm', apiKey: '__CLEAR__'}), /重新填写 API Key/);
   const same = saveConfig(s2, {baseUrl: 'https://api.example.com/v2', model: 'm'});
   assert.equal(same.hasKey, true);
   assert.equal(same.source, 'env');
+});
+
+test('env Key 只用于 env 配置的 origin：历史遗留的异 host 运行时 baseUrl 不会拿到 env Key', async () => {
+  process.env.RADAR_MODEL_API_KEY = KEY;
+  process.env.RADAR_MODEL_BASE_URL = 'https://api.example.com/v1';
+  // 模拟先有运行时 baseUrl（无 Key），之后运维才配置 env Key 的场景
+  const s = fakeStore({model: {baseUrl: 'https://other.example.com/v1', model: 'm', apiKey: ''}});
+  const cfg = getConfig(s);
+  assert.equal(cfg.baseUrl, 'https://other.example.com/v1');
+  assert.equal(cfg.hasKey, false);
+  assert.equal(cfg.configured, false);
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return successResponse('x'); };
+  await assert.rejects(() => chat(s, [{role: 'user', content: 'hi'}]), /未配置|先配置/);
+  assert.equal(calls, 0);
+  // 同 origin 时 env Key 可用（默认行为不变）
+  const s2 = fakeStore({model: {baseUrl: 'https://api.example.com/v2', model: 'm', apiKey: ''}});
+  assert.equal(getConfig(s2).hasKey, true);
+  assert.equal(getConfig(s2).source, 'env');
+  await chat(s2, [{role: 'user', content: 'hi'}]);
+  assert.equal(calls, 1);
 });
 
 // ---------------------------------------------------------------- P1-2 在线 SSRF 限制

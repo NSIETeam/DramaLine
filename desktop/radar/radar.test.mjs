@@ -67,7 +67,7 @@ test('题材趋势 UI 回归：公开档案画每部均热而非原始热度和�
  assert.ok(!/share:\s*p\.heat/.test(trend),'不得把公开档案原始热度和当占比/份额');
  assert.ok(trend.includes('每部已补录剧平均热度'));
  assert.ok(trend.includes('公开档案参考走势 · 每部已补录剧平均热度（非全榜；覆盖部数每日不同）'));
- assert.ok(trend.includes('本机连续≥2天后切换为本机占比走势'));
+ assert.ok(trend.includes('本机连续≥2天后切换为本机样本内占比视图（非全榜）'));
  assert.ok(trend.includes("当日已补录 ${n||'—'} 部剧的平均热度"));
  assert.ok(trend.includes('vals=hs.map(p=>Number.isFinite(p.n)&&p.n>0&&Number.isFinite(p.avg)?p.avg:null)'));
  assert.ok(trend.includes('个题材有档案 / ${currentCount} 部中 ${dramaCount} 部已补录 / 当日 ${todayDramas} 部 / 每日 ${range[0]'));

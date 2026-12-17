@@ -51,14 +51,17 @@ function effective(s) {
   const storeKey = nonEmpty(rec?.apiKey);
   // 字段级回退：运行时配置优先，其次 env，最后缺省值。__CLEAR__ 清空的是运行时保存的 key，
   // 若环境变量仍提供 key，则按「其次 env」继续回退（见使用说明 / 测试）。
-  const baseUrl = (storeBase || envBase || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const envBaseNorm = (envBase || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const baseUrl = (storeBase || envBaseNorm).replace(/\/+$/, '');
   const model = storeModel || envModel || DEFAULT_MODEL;
-  const apiKey = storeKey || envKey || '';
+  // 环境变量 Key 只用于环境变量配置的接口地址（同 origin）；避免把运维/共享 env Key 发往运行时另填的任意 host。
+  const envKeyUsable = !!envKey && originOf(baseUrl) === originOf(envBaseNorm);
+  const apiKey = storeKey || (envKeyUsable ? envKey : '') || '';
   const tempRaw = Number(rec?.temperature);
   const temperature = Number.isFinite(tempRaw) && tempRaw >= 0 && tempRaw <= 2 ? tempRaw : DEFAULT_TEMPERATURE;
   // source：有运行时 key → store；否则有 env key → env（清空运行时 key 后回退 env）；
   // 都没有 key 时，按 baseUrl/model 来自 store 还是 env/缺省标注。
-  const source = storeKey ? 'store' : envKey ? 'env' : storeBase || storeModel ? 'store' : 'env';
+  const source = storeKey ? 'store' : envKeyUsable ? 'env' : storeBase || storeModel ? 'store' : 'env';
   return {baseUrl, model, apiKey, temperature, source};
 }
 
@@ -310,14 +313,16 @@ export function saveConfig(s, cfg) {
   const newOrigin = originOf(baseUrl);
   const oldOrigin = originOf(effOld.baseUrl);
   const sameOrigin = newOrigin && oldOrigin ? newOrigin === oldOrigin : effOld.baseUrl === baseUrl;
+  // 换 origin 时无论省略 Key 还是 __CLEAR__，只要旧有效 Key（运行时或 env）存在就必须先提供新 Key；
+  // 避免「清空运行时 Key + 换 host」让 env Key 被发往新地址，或把旧 Key 留在错误接口上。
+  if (!sameOrigin && effOld.apiKey && !newKey) {
+    throw Error('更换模型接口地址时请重新填写 API Key，避免把已存 Key 发往新地址（如只想清空旧 Key，请先在同一地址点「清除已存 Key」再更换地址）');
+  }
   if (clearing) {
     next.apiKey = '';
   } else if (newKey) {
     next.apiKey = newKey;
   } else {
-    if (!sameOrigin && effOld.apiKey) {
-      throw Error('更换模型接口地址时请重新填写 API Key，避免把已存 Key 发往新地址（如只想清空旧 Key，请点「清除已存 Key」）');
-    }
     next.apiKey = own(old, 'apiKey') ? (typeof old.apiKey === 'string' ? old.apiKey : '') : '';
   }
 
