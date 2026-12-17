@@ -1,0 +1,31 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      fflate:
+        specifier: 0.8.2
+        version: 0.8.2
+      openhongguo:
+        specifier: 0.4.1
+        version: 0.4.1
+
+packages:
+
+  fflate@0.8.2:
+    resolution: {integrity: sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==}
+
+  openhongguo@0.4.1:
+    resolution: {integrity: sha512-zJAaDd7OpBJ51UvkUYui0KQw2jYma6YcVpGPRB6mbkH3gfAM+cgNmyu/slf7NvW7bwzk6oLLoLXShsKrQjCRnA==}
+    engines: {node: '>=20'}
+
+snapshots:
+
+  fflate@0.8.2: {}
+
+  openhongguo@0.4.1: {}
