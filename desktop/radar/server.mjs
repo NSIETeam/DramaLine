@@ -20,7 +20,7 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'");
  if(req.headers.host!==host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'||req.method==='POST'&&req.headers.origin!==origin)return fail('仅限本机工作台操作',403);
  const {pathname:p,searchParams:q}=new URL(req.url,origin);const id=q.get('id'),ep=q.get('episode'),file=q.get('file'),offline=q.get('offline')==='1';
- const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze','/api/extract'].includes(p)?'POST':'GET';if(req.method!==method)return fail('方法不匹配',405);
+ const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze','/api/extract','/api/research','/api/frames'].includes(p)?'POST':'GET';if(req.method!==method)return fail('方法不匹配',405);
  async function body(max){let n=0;const chunks=[];for await(const b of req){if((n+=b.length)>max)throw Error('文件超出大小限制');chunks.push(b)}return Buffer.concat(chunks)}
  async function media(){if(!/^[a-f0-9-]{36}\.mp4$/.test(file))throw Error('文件无效');return readFile(join(dir,file))}
  try{
@@ -111,6 +111,29 @@ const server=http.createServer(async(req,res)=>{
   }
   if(p==='/api/forecast'||p==='/api/forecastSync'){
    const mod=await import('./forecast.mjs');const sync=p==='/api/forecastSync'?mod.syncForecasts(s):null;return send({sync,...mod.listForecasts(s)});
+  }
+  if(p==='/api/frames'){
+   if(busy)return fail('已有媒体任务');busy=true;
+   try{const {extractFrames}=await import('./frames.mjs');const bytes=file?await media():await body(limit);
+    const frames=await extractFrames(bytes,{everySec:Math.max(2,Math.min(60,Number(q.get('every')||10))),max:Math.max(1,Math.min(80,Number(q.get('max')||60)))});
+    return send({count:frames.length,frames});
+   }catch(e){return fail(/[\u4e00-\u9fff]/.test(e.message)?e.message:'抽帧失败')}finally{busy=false}
+  }
+  if(p==='/api/research'){
+   if(offline)return fail('请先关闭页面离线');
+   if(busy)return fail('已有媒体任务');busy=true;
+   const job={id:randomUUID(),status:'running',startedAt:new Date().toISOString(),steps:[]};
+   const step=(name,status='running',detail='')=>{job.steps.push({name,status,detail,at:new Date().toISOString()});s.put('job',job.id,job)};
+   (async()=>{try{
+    step('读取剧目与原著');const {gather,buildNote}=await import('./research.mjs');
+    const data=await gather(s,id,{episodes:Math.min(4,Number(q.get('episodes')||2))});
+    step('读取剧目与原著','done',`${data.series?.title} · ${data.novel?`原著《${data.novel.title}》`:'无关联原著'}`);
+    const markdown=buildNote({...data,note:''});
+    const title=`研究笔记：${data.series?.title??id}`;
+    const r={id:randomUUID(),jobId:job.id,title,jobLog:job.steps,markdown:`${markdown}\n\n> 资料来源：红果公开榜单与弹幕样本、番茄公开章节。仅供研究，不构成爆款判断。`,srt:''};
+    step('研究笔记生成','done','已存入共享剧本库');s.put('report',r.id,r);job.status='done';job.reportId=r.id;s.put('job',job.id,job);return job.id;
+   }catch(e){job.status='error';job.error=/[\u4e00-\u9fff]/.test(e.message)?e.message.slice(0,180):'研究笔记生成失败';s.put('job',job.id,job)}finally{busy=false}})();
+   return send({jobId:job.id});
   }
   if(p==='/api/analyze'){
    if(busy)return fail('已有媒体任务');busy=true;

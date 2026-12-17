@@ -25,6 +25,12 @@ export async function refresh(s,c){
  x.topic=meta?.tags?.[0]??'未分类';}
  s.add(at,rows);let missed=0;for(const w of s.all('watch').filter(w=>w.active))try{await follow(s,w.id,true,c)}catch{missed++}const result=s.state();if(missed)result.warning+=` ${missed} 部关注剧未能更新，保留原记录。`;return result;
 }
+export async function getSeriesDetail(s,id){
+ const c=await sdk();const a=await c.getSeries(id);
+ const detail={id,title:a.title,heat:Number.isFinite(a.heat)?a.heat:null,description:a.description??'',episodeCount:a.episode_count??null,
+  novel:{book_id:a.novel?.book_id??a.related_novel_book_id??null,title:a.novel?.title??null}};
+ s.put('series',id,{...s.get('series',id),...detail});return detail;
+}
 export async function lookup(s,q,offline){
  let warning='';if(!offline)try{const r=await (await sdk()).search(q);const items=r.items.map(brief);for(const x of items)s.put('series',x.id,{...s.get('series',x.id),...x});return {items}}catch{warning='在线搜索失败，已切换到缓存。'}
  return {items:s.all('series').filter(t=>t.title.includes(q)).sort((a,b)=>Number(!!s.get('episodes',b.id))-Number(!!s.get('episodes',a.id))||a.title.length-b.title.length).slice(0,80),warning};
