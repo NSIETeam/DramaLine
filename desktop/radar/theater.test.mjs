@@ -2,7 +2,7 @@
 // 运行：cd 红果研究台 && ../radar-toolchain/node --test theater.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {join, resolve} from 'node:path';
+import {join, resolve, isAbsolute, sep} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdtemp, rm} from 'node:fs/promises';
 
@@ -280,9 +280,9 @@ test('sanitizeDirName 与 episodeFilePath：与 hgweb 下载目录口径一致�
 // ==================== 7. hgweb 子进程参数 / 副本复用 ====================
 
 test('buildHgwebSpawnSpec/buildHgwebEnv：使用 process.execPath，端口与绝对数据目录入 env，不写安装目录',()=>{
- const appDir='/opt/radarapp/runtime/hgweb-app';
- const dataDir='/var/lib/radar/hgweb-data';
- const dlDir='/var/lib/radar/hgweb-downloads';
+ const appDir=resolve('/opt/radarapp/runtime/hgweb-app');
+ const dataDir=resolve('/var/lib/radar/hgweb-data');
+ const dlDir=resolve('/var/lib/radar/hgweb-downloads');
  const base={PATH:'/usr/bin',RADAR_DATA:'/var/lib/radar',PORT:'9999',BIND_HOST:'0.0.0.0',HG_OPEN_BROWSER:'true',HONGGUO_STREAM_CACHE:'/tmp/stale-cache',HONGGUO_DOWNLOAD_DIR:'/tmp/stale-dl'};
  const spec=buildHgwebSpawnSpec({appDir,port:43210,dataDir,downloadDir:dlDir,baseEnv:base});
  assert.equal(spec.command,process.execPath);
@@ -302,8 +302,8 @@ test('buildHgwebSpawnSpec/buildHgwebEnv：使用 process.execPath，端口与绝
  assert.equal(env.PATH,'/usr/bin');
  // 环境变量构建本身可单独调用；相对目录转绝对
  const e2=buildHgwebEnv({baseEnv:{},port:1,dataDir:'rel-data',downloadDir:'rel-dl',appDir});
- assert.ok(e2.HONGGUO_DATA_DIR.startsWith('/'));
- assert.ok(e2.HONGGUO_DOWNLOAD_DIR.startsWith('/'));
+ assert.ok(isAbsolute(e2.HONGGUO_DATA_DIR),'data dir 应为绝对路径');
+ assert.ok(isAbsolute(e2.HONGGUO_DOWNLOAD_DIR),'download dir 应为绝对路径');
 });
 
 test('appReusable：版本号 + 修订号都一致才复用随包 hgweb 副本',()=>{
@@ -318,16 +318,19 @@ test('appReusable：版本号 + 修订号都一致才复用随包 hgweb 副本',
 // ==================== 8. extract.mjs 路径探测与错误文案 ====================
 
 test('resolveExtractPaths：env 优先；常见路径/PATH 兜底；模型兼容 RADAR_DATA 与 /opt/radar-asr',()=>{
+ // 跨平台：测试里用 POSIX 写法表达虚拟路径，按当前平台分隔符归一后再与探测结果比较。
+ const n=p=>String(p).split('/').join(sep);
+ const V=(...parts)=>join(...parts);
  const virtual=new Set([
-  '/opt/radar-asr/bin/python',
-  '/opt/radar-asr/model/model.int8.onnx','/opt/radar-asr/model/tokens.txt',
-  '/data/models/zh-zipformer/model.int8.onnx','/data/models/zh-zipformer/tokens.txt',
-  '/home/u/.local/bin/ffmpeg',
-  '/usr/local/bin/python3',
+  n('/opt/radar-asr/bin/python'),
+  n('/opt/radar-asr/model/model.int8.onnx'),n('/opt/radar-asr/model/tokens.txt'),
+  n('/data/models/zh-zipformer/model.int8.onnx'),n('/data/models/zh-zipformer/tokens.txt'),
+  n('/home/u/.local/bin/ffmpeg'),
+  n('/usr/local/bin/python3'),
  ]);
  const exists=p=>virtual.has(p);
  // 1) env 全部显式给出 → 一律优先
- const r1=resolveExtractPaths({env:{RADAR_FFMPEG:'/custom/ffmpeg',RADAR_SPEECH_PYTHON:'/custom/py',RADAR_SPEECH_MODEL:'/custom/model'},home:'/home/u',platform:'darwin',exists:p=>p.startsWith('/custom/')||virtual.has(p),pathEnv:''});
+ const r1=resolveExtractPaths({env:{RADAR_FFMPEG:'/custom/ffmpeg',RADAR_SPEECH_PYTHON:'/custom/py',RADAR_SPEECH_MODEL:'/custom/model'},home:n('/home/u'),platform:'darwin',exists:p=>String(p).replaceAll('\\','/').startsWith('/custom/')||virtual.has(p),pathEnv:''});
  assert.equal(r1.ffmpeg,'/custom/ffmpeg');
  assert.equal(r1.python,'/custom/py');
  assert.equal(r1.model,'/custom/model');
@@ -335,38 +338,38 @@ test('resolveExtractPaths：env 优先；常见路径/PATH 兜底；模型兼容
  assert.equal(r1.problem,null);
  assert.equal(r1.speechPy,SPEECH_PY);
  // 2) 无 env：ffmpeg 走 ~/.local/bin；python 走 /opt/radar-asr；模型走 RADAR_DATA/models/zh-zipformer
- const r2=resolveExtractPaths({env:{RADAR_DATA:'/data'},home:'/home/u',platform:'darwin',exists,pathEnv:''});
- assert.equal(r2.ffmpeg,'/home/u/.local/bin/ffmpeg');
- assert.equal(r2.python,'/opt/radar-asr/bin/python');
- assert.equal(r2.model,'/data/models/zh-zipformer'); // ~/Library 下没有模型 → RADAR_DATA 兜底
+ const r2=resolveExtractPaths({env:{RADAR_DATA:'/data'},home:n('/home/u'),platform:'darwin',exists,pathEnv:''});
+ assert.equal(r2.ffmpeg,V('/home/u','.local','bin','ffmpeg'));
+ assert.equal(r2.python,n('/opt/radar-asr/bin/python'));
+ assert.equal(r2.model,V('/data','models','zh-zipformer')); // ~/Library 下没有模型 → RADAR_DATA 兜底
  assert.equal(r2.ready,true);
  // 3) 模型缺失 → 中文可读错误
- const r3=resolveExtractPaths({env:{RADAR_DATA:'/other'},home:'/home/u',platform:'darwin',exists:p=>p==='/home/u/.local/bin/ffmpeg'||p==='/usr/local/bin/python3',pathEnv:''});
- assert.equal(r3.ffmpeg,'/home/u/.local/bin/ffmpeg');
- assert.equal(r3.python,'/usr/local/bin/python3');
+ const r3=resolveExtractPaths({env:{RADAR_DATA:'/other'},home:n('/home/u'),platform:'darwin',exists:p=>p===V('/home/u','.local','bin','ffmpeg')||p===n('/usr/local/bin/python3'),pathEnv:''});
+ assert.equal(r3.ffmpeg,V('/home/u','.local','bin','ffmpeg'));
+ assert.equal(r3.python,n('/usr/local/bin/python3'));
  assert.equal(r3.model,null);
  assert.equal(r3.ready,false);
  assert.match(r3.problem,/未找到中文识别模型/);
  assert.match(r3.problem,new RegExp('^'+ENV_ERROR));
  // 4) 完全空环境 → 报未找到 ffmpeg；PATH 中的可执行文件也能被找到
- const r4=resolveExtractPaths({env:{},home:'/nonexistent',platform:'linux',exists:()=>false,pathEnv:''});
+ const r4=resolveExtractPaths({env:{},home:n('/nonexistent'),platform:'linux',exists:()=>false,pathEnv:''});
  assert.equal(r4.ffmpeg,null);
  assert.equal(r4.ready,false);
  assert.match(r4.problem,/未找到 ffmpeg/);
- const r5=resolveExtractPaths({env:{},home:'/nonexistent',platform:'linux',exists:p=>p==='/san/bin/ffmpeg'||p==='/san/bin/python3'||p==='/m/model.int8.onnx'||p==='/m/tokens.txt',pathEnv:'/san/bin'});
- assert.equal(r5.ffmpeg,'/san/bin/ffmpeg');
- assert.equal(r5.python,'/san/bin/python3');
+ const r5=resolveExtractPaths({env:{},home:n('/nonexistent'),platform:'linux',exists:p=>p===V('/san/bin','ffmpeg')||p===V('/san/bin','python3')||p===n('/m/model.int8.onnx')||p===n('/m/tokens.txt'),pathEnv:n('/san/bin')});
+ assert.equal(r5.ffmpeg,V('/san/bin','ffmpeg'));
+ assert.equal(r5.python,V('/san/bin','python3'));
  // RADAR_SPEECH_MODEL 指向缺文件的目录 → 明确报错而不是静默使用
- const r6=resolveExtractPaths({env:{RADAR_SPEECH_MODEL:'/badmodel'},home:'/home/u',platform:'darwin',exists:p=>p==='/home/u/.local/bin/ffmpeg'||p==='/usr/local/bin/python3'||p==='/badmodel'||p==='/opt/radar-asr/model/model.int8.onnx'||p==='/opt/radar-asr/model/tokens.txt',pathEnv:''});
- assert.equal(r6.model,'/opt/radar-asr/model'); // 显式目录无效时继续找可用兜底
+ const r6=resolveExtractPaths({env:{RADAR_SPEECH_MODEL:'/badmodel'},home:n('/home/u'),platform:'darwin',exists:p=>p===V('/home/u','.local','bin','ffmpeg')||p===n('/usr/local/bin/python3')||p===n('/badmodel')||p===n('/opt/radar-asr/model/model.int8.onnx')||p===n('/opt/radar-asr/model/tokens.txt'),pathEnv:''});
+ assert.equal(r6.model,n('/opt/radar-asr/model')); // 显式目录无效时继续找可用兜底
  // 5) 显式 env 指到不存在的路径：不回落到系统二进制，直接报错并点出 env 名（避免误用别的版本）
- const r7=resolveExtractPaths({env:{RADAR_FFMPEG:'/no/such/ffmpeg'},home:'/home/u',platform:'darwin',exists:p=>p==='/usr/bin/ffmpeg',pathEnv:''});
+ const r7=resolveExtractPaths({env:{RADAR_FFMPEG:'/no/such/ffmpeg'},home:n('/home/u'),platform:'darwin',exists:p=>p===n('/usr/bin/ffmpeg'),pathEnv:''});
  assert.equal(r7.ffmpeg,null);
  assert.equal(r7.ready,false);
  assert.match(r7.problem,/RADAR_FFMPEG/);
  // 裸命令名（如 python3）按 PATH / 常见目录解析
- const r8=resolveExtractPaths({env:{RADAR_SPEECH_PYTHON:'python3'},home:'/home/u',platform:'linux',exists:p=>p==='/usr/bin/python3'||p==='/home/u/.local/bin/ffmpeg'||p==='/m/model.int8.onnx'||p==='/m/tokens.txt',pathEnv:'/usr/bin'});
- assert.equal(r8.python,'/usr/bin/python3');
+ const r8=resolveExtractPaths({env:{RADAR_SPEECH_PYTHON:'python3'},home:n('/home/u'),platform:'linux',exists:p=>p===n('/usr/bin/python3')||p===V('/home/u','.local','bin','ffmpeg')||p===n('/m/model.int8.onnx')||p===n('/m/tokens.txt'),pathEnv:n('/usr/bin')});
+ assert.equal(r8.python,n('/usr/bin/python3'));
 });
 
 test('parseWav/wavHeader：兼容带 LIST/INFO 附加块的 ffmpeg wav，并为每个窗口生成干净 44 字节头',()=>{
