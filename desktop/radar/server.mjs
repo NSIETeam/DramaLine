@@ -17,10 +17,10 @@ const update=()=>updating??=refresh(s).then(result=>{syncForecasts(s);return res
 const server=http.createServer(async(req,res)=>{
  const send=(value,type='application/json; charset=utf-8',name)=>{if(name)res.setHeader('Content-Disposition',`attachment; filename="${name}"`);res.setHeader('Content-Type',type);res.end(type.startsWith('application/json')?JSON.stringify(value):value)};
  const fail=(msg,status=400)=>{res.statusCode=status;send({error:msg})};
- res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'");
+ res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'");
  if(req.headers.host!==host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'||req.method==='POST'&&req.headers.origin!==origin)return fail('仅限本机工作台操作',403);
  const {pathname:p,searchParams:q}=new URL(req.url,origin);const id=q.get('id'),ep=q.get('episode'),file=q.get('file'),offline=q.get('offline')==='1';
- const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze'].includes(p)?'POST':'GET';if(req.method!==method)return fail('方法不匹配',405);
+ const method=['/api/archive','/api/bookImport','/api/bookJob','/api/fanqie','/api/fanqieText','/api/note','/api/noteDelete','/api/check','/api/forecastSync','/api/watch','/api/refresh','/api/comments','/api/download','/api/analyze','/api/extract'].includes(p)?'POST':'GET';if(req.method!==method)return fail('方法不匹配',405);
  async function body(max){let n=0;const chunks=[];for await(const b of req){if((n+=b.length)>max)throw Error('文件超出大小限制');chunks.push(b)}return Buffer.concat(chunks)}
  async function media(){if(!/^[a-f0-9-]{36}\.mp4$/.test(file))throw Error('文件无效');return readFile(join(dir,file))}
  try{
@@ -39,7 +39,32 @@ const server=http.createServer(async(req,res)=>{
   if(p==='/api/refresh'){try{return send(await update())}catch{return fail('本次热播榜数据不完整或网络不可用，已保留上次快照。',503)}}
   if(p==='/api/search')return send(await lookup(s,(q.get('q')||'').trim().slice(0,80),offline));
   if(p==='/api/series')return send(await series(s,id,offline));
-  if(p==='/api/media')return send(await media(),'video/mp4',file);
+  if(p==='/api/media'){
+   if(!/^[a-f0-9-]{36}\.mp4$/.test(file))return fail('文件无效',400);
+   const path=join(dir,file);const stat=await import('node:fs/promises').then(m=>m.stat(path)).catch(()=>null);
+   if(!stat)return fail('文件不存在',404);
+   const range=req.headers.range;
+   if(range){const m=/^bytes=(\d*)-(\d*)$/.exec(range);if(!m)return fail('范围无效',416);
+    let start=m[1]?+m[1]:0,end=m[2]?Math.min(+m[2],stat.size-1):stat.size-1;
+    if(start>end||start<0)return fail('范围无效',416);
+    res.writeHead(206,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Range':`bytes ${start}-${end}/${stat.size}`,'Content-Length':end-start+1});
+    return (await import('node:fs')).createReadStream(path,{start,end}).pipe(res);
+   }
+   res.writeHead(200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':stat.size});
+   return (await import('node:fs')).createReadStream(path).pipe(res);
+  }
+  if(p==='/api/extract'){
+   if(busy)return fail('已有媒体任务');busy=true;
+   const job={id:/^[a-f0-9-]{36}$/.test(q.get('job')??'')?q.get('job'):randomUUID(),status:'running',startedAt:new Date().toISOString(),steps:[],segments:[]};
+   const step=(name,status='running',detail='')=>{job.steps.push({name,status,detail,at:new Date().toISOString()});s.put('job',job.id,job)};
+   (async()=>{try{
+    step('读取素材');const bytes=file?await media():await body(limit);step('读取素材','done',`${(bytes.length/1048576).toFixed(1)} MB`);
+    const {extractLive}=await import('./extract.mjs');
+    await extractLive(bytes,{onSegment:seg=>{job.segments.push(seg);s.put('job',job.id,job)},onStep:(n,d)=>step(n,'done',d)});
+    job.status='done';s.put('job',job.id,job);
+   }catch(e){job.status='error';job.error=/[\u4e00-\u9fff]/.test(e.message)?e.message.slice(0,180):'提取失败，请检查媒体';s.put('job',job.id,job)}finally{busy=false}})();
+   return send({jobId:job.id});
+  }
   if(p==='/api/report'){const r=s.get('report',id);if(!r)return fail('未找到报告',404);const fmt=q.get('format');if(['srt','md'].includes(fmt))return send(fmt==='srt'?r.srt:r.markdown,'text/plain; charset=utf-8',`script-${id}.${fmt}`);return send(r)}
   if(p==='/api/download'){if(busy)return fail('已有媒体任务');busy=true;try{return send(await download(JSON.parse(await body(8192)).url,dir))}catch{return fail('未能下载，请提供有下载权、不跳转、未加密的公网 HTTPS MP4 直链（≤250 MiB）。')}finally{busy=false}}
   const meta=s.get('series',id),episode=s.get('episodes',id)?.find(x=>x.id===ep),sample=s.get('comments',`${id}:${ep}`);
