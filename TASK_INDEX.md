@@ -2,7 +2,7 @@
 
 总规格 [#1](https://github.com/NSIETeam/DramaLine/issues/1) · [本地正文](docs/dramaline/issues/DL.md) · [交接方式](DEVELOPMENT.md) · [共享契约](CONTRACTS.md) · [测试与签收](TESTING.md) · [机器清单](docs/dramaline/tasks.json)
 
-6 个里程碑，30 项功能，140 条执行任务，221 条直接依赖。点击编号在 GitHub 认领，点击任务 ID 查看本地正文。批次是最早可开工的拓扑层级。前置 PR 合并后即可开工，其他无关任务可以继续并行。[查看当前可认领项](https://github.com/NSIETeam/DramaLine/issues?q=is%3Aissue+is%3Aopen+label%3Aready-for-agent+no%3Aassignee)。
+7 个里程碑，36 项功能，164 条执行任务，243 条直接依赖。点击编号在 GitHub 认领，点击任务 ID 查看本地正文。批次是最早可开工的拓扑层级。前置 PR 合并后即可开工，其他无关任务可以继续并行。[查看当前可认领项](https://github.com/NSIETeam/DramaLine/issues?q=is%3Aissue+is%3Aopen+label%3Aready-for-agent+no%3Aassignee)。
 
 ## 首批分工
 
@@ -377,3 +377,71 @@
 | 21 | [BENCH-002](docs/dramaline/issues/BENCH-002.md) | [#169](https://github.com/NSIETeam/DramaLine/issues/169) | 脱敏报告与缺项判定 | BENCH-001, EXPORT-002, AXIS-016 |
 | 22 | [BENCH-003](docs/dramaline/issues/BENCH-003.md) | [#170](https://github.com/NSIETeam/DramaLine/issues/170) | 导演签收面板 | BENCH-002 |
 | 23 | [BENCH-004](docs/dramaline/issues/BENCH-004.md) | [#171](https://github.com/NSIETeam/DramaLine/issues/171) | 三集双画幅实拍与交接 | BENCH-003, EXPORT-004 |
+
+## M7 · 剧本创作与市场洞察
+
+### F31　剧本写作台：分集分场编辑、导入与版本 [#202](https://github.com/NSIETeam/DramaLine/issues/202)
+
+[功能正文](docs/dramaline/issues/F31.md)
+
+| 批次 | 任务 | GitHub | 交付 | 直接前置 |
+| --- | --- | --- | --- | --- |
+| 1 | [WRT-001](docs/dramaline/issues/WRT-001.md) | [#208](https://github.com/NSIETeam/DramaLine/issues/208) | 写作台领域模型与导入解析 | 可并行起步 |
+| 2 | [WRT-002](docs/dramaline/issues/WRT-002.md) | [#209](https://github.com/NSIETeam/DramaLine/issues/209) | 服务接入与修订保存 | WRT-001 |
+| 3 | [WRT-003](docs/dramaline/issues/WRT-003.md) | [#210](https://github.com/NSIETeam/DramaLine/issues/210) | 写作台交互 | WRT-002 |
+| 4 | [WRT-004](docs/dramaline/issues/WRT-004.md) | [#211](https://github.com/NSIETeam/DramaLine/issues/211) | 导出回读与跨层回归 | WRT-003 |
+
+### F32　常见改动的批量编辑与安全预览 [#203](https://github.com/NSIETeam/DramaLine/issues/203)
+
+[功能正文](docs/dramaline/issues/F32.md)
+
+| 批次 | 任务 | GitHub | 交付 | 直接前置 |
+| --- | --- | --- | --- | --- |
+| 1 | [EDIT-001](docs/dramaline/issues/EDIT-001.md) | [#212](https://github.com/NSIETeam/DramaLine/issues/212) | 批量编辑规则与预览差异 | 可并行起步 |
+| 3 | [EDIT-002](docs/dramaline/issues/EDIT-002.md) | [#213](https://github.com/NSIETeam/DramaLine/issues/213) | 批量编辑服务接入与回执 | EDIT-001, WRT-002 |
+| 4 | [EDIT-003](docs/dramaline/issues/EDIT-003.md) | [#214](https://github.com/NSIETeam/DramaLine/issues/214) | 改动预览面板 | EDIT-002 |
+| 5 | [EDIT-004](docs/dramaline/issues/EDIT-004.md) | [#215](https://github.com/NSIETeam/DramaLine/issues/215) | 批量编辑回归与交接 | EDIT-003 |
+
+### F33　底线检查、分级提醒与交付回读 [#204](https://github.com/NSIETeam/DramaLine/issues/204)
+
+[功能正文](docs/dramaline/issues/F33.md)
+
+| 批次 | 任务 | GitHub | 交付 | 直接前置 |
+| --- | --- | --- | --- | --- |
+| 1 | [CHK-001](docs/dramaline/issues/CHK-001.md) | [#216](https://github.com/NSIETeam/DramaLine/issues/216) | 分级检查规则 | 可并行起步 |
+| 3 | [CHK-002](docs/dramaline/issues/CHK-002.md) | [#217](https://github.com/NSIETeam/DramaLine/issues/217) | 检查快照与导出包 | CHK-001, WRT-002 |
+| 4 | [CHK-003](docs/dramaline/issues/CHK-003.md) | [#218](https://github.com/NSIETeam/DramaLine/issues/218) | 检查面板 | CHK-002 |
+| 5 | [CHK-004](docs/dramaline/issues/CHK-004.md) | [#219](https://github.com/NSIETeam/DramaLine/issues/219) | 交付回读对账 | CHK-003 |
+
+### F34　爆款学习库与单集转写·弹幕分析 [#205](https://github.com/NSIETeam/DramaLine/issues/205)
+
+[功能正文](docs/dramaline/issues/F34.md)
+
+| 批次 | 任务 | GitHub | 交付 | 直接前置 |
+| --- | --- | --- | --- | --- |
+| 1 | [STUDY-001](docs/dramaline/issues/STUDY-001.md) | [#220](https://github.com/NSIETeam/DramaLine/issues/220) | 语料索引与对齐模型 | 可并行起步 |
+| 2 | [STUDY-002](docs/dramaline/issues/STUDY-002.md) | [#221](https://github.com/NSIETeam/DramaLine/issues/221) | 转写授权与分析编排 | STUDY-001 |
+| 3 | [STUDY-003](docs/dramaline/issues/STUDY-003.md) | [#222](https://github.com/NSIETeam/DramaLine/issues/222) | 参考侧栏与分析报告 | STUDY-002 |
+| 4 | [STUDY-004](docs/dramaline/issues/STUDY-004.md) | [#223](https://github.com/NSIETeam/DramaLine/issues/223) | 分析回归与工具封装 | STUDY-003 |
+
+### F35　市场榜单快照采集与题材标签库 [#206](https://github.com/NSIETeam/DramaLine/issues/206)
+
+[功能正文](docs/dramaline/issues/F35.md)
+
+| 批次 | 任务 | GitHub | 交付 | 直接前置 |
+| --- | --- | --- | --- | --- |
+| 1 | [MKT-001](docs/dramaline/issues/MKT-001.md) | [#224](https://github.com/NSIETeam/DramaLine/issues/224) | 快照 schema 与标签库 | 可并行起步 |
+| 2 | [MKT-002](docs/dramaline/issues/MKT-002.md) | [#225](https://github.com/NSIETeam/DramaLine/issues/225) | 一手采集与快照存储 | MKT-001 |
+| 3 | [MKT-003](docs/dramaline/issues/MKT-003.md) | [#226](https://github.com/NSIETeam/DramaLine/issues/226) | 市场页与映射向导 | MKT-002 |
+| 4 | [MKT-004](docs/dramaline/issues/MKT-004.md) | [#227](https://github.com/NSIETeam/DramaLine/issues/227) | 采集回归与交接 | MKT-003 |
+
+### F36　题材趋势画像与 7/28 天预测回测 [#207](https://github.com/NSIETeam/DramaLine/issues/207)
+
+[功能正文](docs/dramaline/issues/F36.md)
+
+| 批次 | 任务 | GitHub | 交付 | 直接前置 |
+| --- | --- | --- | --- | --- |
+| 2 | [TRD-001](docs/dramaline/issues/TRD-001.md) | [#228](https://github.com/NSIETeam/DramaLine/issues/228) | 剧级信号与预测规则 | MKT-001 |
+| 3 | [TRD-002](docs/dramaline/issues/TRD-002.md) | [#229](https://github.com/NSIETeam/DramaLine/issues/229) | 预测回测与上升预警单 | TRD-001, MKT-002 |
+| 4 | [TRD-003](docs/dramaline/issues/TRD-003.md) | [#230](https://github.com/NSIETeam/DramaLine/issues/230) | 上升榜与预警单视图 | TRD-002 |
+| 5 | [TRD-004](docs/dramaline/issues/TRD-004.md) | [#231](https://github.com/NSIETeam/DramaLine/issues/231) | 预测回归与人工复核 | TRD-003 |
