@@ -10,6 +10,7 @@ import {
   createBreakdown,
   parseSubtitles,
   parseReport,
+  attachReportDanmaku,
   extractTimeline,
   extractReportBody,
   computeStats,
@@ -341,6 +342,56 @@ test('本模块上传报告附录时间轴可被再次解析（`## 附：转写/
 // ---------------------------------------------------------------------------
 // 纯函数：确定性指标
 // ---------------------------------------------------------------------------
+test('纯台词剧场报告 + 结构化弹幕字段：attachReportDanmaku 并回 parseReport 结果', () => {
+  const cleanMd = `# 红果剧场：退婚千金 第2集
+
+来源：红果剧场（公开播放下载）· 本机转写；非原始拍摄剧本。
+
+- 剧名：退婚千金
+- 集号：第 2 集
+- 台词片段：2 段
+
+## 口径说明
+
+- 本剧本只含台词时间轴（Markdown 与 SRT 同源），不含弹幕、评论或平台数据。
+
+## 时间轴
+
+- 00:00:00,000 --> 00:00:04,000：合同在这里。
+- 00:00:04,000 --> 00:00:08,000：我签。
+`;
+  const parsed0 = parseReport(cleanMd);
+  assert.equal(parsed0.danmaku.length, 0);
+  assert.equal(parsed0.peaks.length, 0);
+  assert.equal(parsed0.isTheater, true);
+  const report = {
+    markdown: cleanMd,
+    danmakuSamples: [
+      {timeMs: 1000, text: '开场就炸', likes: 12, segmentIndex: 0},
+      {timeMs: 5000, text: '反手一巴掌', likes: 3, segmentIndex: 1},
+      {timeMs: 9000, text: '未完待续', likes: 0, segmentIndex: null},
+    ],
+    peaks: [{startMs: 0, endMs: 10000, count: 3, reps: ['开场就炸', '反手一巴掌']}],
+    danmakuSampleCount: 3,
+    danmakuTotal: 1200,
+    commentCount: 80,
+    partial: true,
+  };
+  const parsed = attachReportDanmaku(parsed0, report);
+  assert.equal(parsed.danmaku.length, 2);
+  assert.equal(parsed.orphan.length, 1);
+  assert.equal(parsed.peaks.length, 1);
+  assert.equal(parsed.peaks[0].reps[0], '开场就炸');
+  assert.equal(parsed.danmakuSampleCount, 3);
+  assert.equal(parsed.danmakuTotal, 1200);
+  assert.equal(parsed.commentCount, 80);
+  assert.equal(parsed.partial, true);
+  const stats = computeStats({segments: parsed.segments, report: parsed, sourceType: 'theater', material: '红果剧场本机转写', transcriptSource: '红果剧场本机转写（ASR）', title: '爆款拆解：退婚千金 第2集', seriesTitle: '退婚千金', episodeIndex: 2, notes: ''});
+  assert.equal(stats.danmaku.samples, 3);
+  assert.equal(stats.danmaku.maxPeak.count, 3);
+  assert.equal(stats.danmaku.danmakuLines, 2);
+});
+
 test('确定性指标：字数/行数/对白动作粗分/场头/说话人/时长/弹幕口径', () => {
   const p = parseReport(THEATER_MD);
   const stats = computeStats({segments: p.segments, report: p, sourceType: 'theater', material: '红果剧场本机转写', transcriptSource: '红果剧场本机转写（ASR）', title: '爆款拆解：退婚千金 第2集', seriesTitle: '退婚千金', episodeIndex: 2, notes: '笔记'});

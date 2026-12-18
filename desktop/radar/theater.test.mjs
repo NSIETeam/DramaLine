@@ -166,7 +166,7 @@ test('buildPeaks：10 秒桶计数、降序、代表弹幕按赞数取',()=>{
  assert.equal(buildPeaks([{offset_ms:-1,text:'x'},{offset_ms:NaN,text:'y'}]).length,0);
 });
 
-test('buildEpisodeReport：标题/来源/口径/峰值表/逐段弹幕/未匹配/时间轴格式',()=>{
+test('buildEpisodeReport：纯台词剧本（不混入弹幕）+ 结构化拆解素材',()=>{
  const r=buildEpisodeReport({title:'闪婚老公动了心',ep:1,segments:SEGMENTS,danmaku:DANMAKU,commentCount:1680,danmakuTotal:474,partial:true,generatedAt:'2026-12-17T12:00:00.000Z'});
  assert.equal(r.title,'红果剧场：闪婚老公动了心 第1集');
  assert.equal(r.segmentCount,4);
@@ -175,36 +175,40 @@ test('buildEpisodeReport：标题/来源/口径/峰值表/逐段弹幕/未匹配
  const md=r.markdown;
  assert.match(md,/^# 红果剧场：闪婚老公动了心 第1集\n/);
  assert.match(md,/来源：红果剧场（公开播放下载）· 本机转写；非原始拍摄剧本/);
- assert.match(md,/## 弹幕共振峰值（10 秒桶）/);
- assert.match(md,/\| 00:00–00:10 \| 2 \| 为张旋而来\[鼓掌\]；云云好看 \|/);
- assert.match(md,/\| 00:30–00:40 \| 2 \| 名场面；又刷到了 \|/);
  assert.match(md,/## 口径说明/);
- assert.match(md,/不是原始拍摄剧本/);
- assert.match(md,/openhongguo 匿名弹幕接口/);
- assert.match(md,/最多取 4 页 \/ 约 360 条/);
- assert.match(md,/样本不完整/);
- assert.match(md,/弹幕接口统计 474 条/);
- assert.match(md,/本集评论数 1680 条/);
- assert.match(md,/平台本集评论数为 1680 条（分集元数据 comment_count，评论口径）/);
- // 时间轴：台词 + 片段内弹幕；d5(64000) 未匹配
- assert.match(md,/- 00:00:00,000 --> 00:00:04,000：你终于来了\n  - 弹幕 00:00:01,307：为张旋而来\[鼓掌\]（赞 6）/);
- assert.match(md,/- 00:00:04,000 --> 00:00:10,000：我等了你三年\n  - 弹幕 00:00:08,585：云云好看/);
- assert.match(md,/- 00:00:18,000 --> 00:00:20,000：别走\n  - 弹幕 00:00:19,000：这里太甜了（赞 3）/);
- assert.match(md,/- 00:00:30,000 --> 00:00:33,000：我送你\n  - 弹幕 00:00:31,000：名场面（赞 9）\n  - 弹幕 00:00:31,500：又刷到了（赞 2）/);
- assert.match(md,/## 未匹配片段的弹幕\n\n- 弹幕 00:01:04,000：刷到这里了（赞 1）/);
+ assert.match(md,/本剧本只含台词时间轴（Markdown 与 SRT 同源），不含弹幕、评论或平台数据/);
+ assert.match(md,/不是平台字幕或拍摄台本/);
+ // 解析剧本不再把弹幕/评论/峰值混进台词稿
+ assert.doesNotMatch(md,/弹幕共振峰值|弹幕样本|弹幕接口统计|本集评论数|样本不完整|未匹配片段的弹幕/);
+ assert.doesNotMatch(md,/为张旋而来|云云好看|名场面|又刷到了|刷到这里了|^\s+- 弹幕 /m);
+ // 时间轴只有台词，且与 check.mjs 口径兼容
+ assert.match(md,/- 00:00:00,000 --> 00:00:04,000：你终于来了\n- 00:00:04,000 --> 00:00:10,000：我等了你三年\n- 00:00:18,000 --> 00:00:20,000：别走\n- 00:00:30,000 --> 00:00:33,000：我送你\n/);
  // 弹幕不进入 SRT
  const srt=r.srt;
  assert.match(srt,/^1\n00:00:00,000 --> 00:00:04,000\n你终于来了\n\n2\n00:00:04,000 --> 00:00:10,000\n我等了你三年\n\n3\n00:00:18,000 --> 00:00:20,000\n别走\n\n4\n00:00:30,000 --> 00:00:33,000\n我送你\n$/);
  assert.doesNotMatch(srt,/云云好看|名场面/);
+ // 弹幕样本与峰值仍以结构化字段保留（只供「边看边拆」，不出现在剧本里）
+ assert.equal(r.danmakuSamples.length,6);
+ assert.equal(r.danmakuSamples[0].timeMs,1307);
+ assert.equal(r.danmakuSamples[0].segmentIndex,0);
+ assert.equal(r.danmakuSamples[0].likes,6);
+ assert.equal(r.danmakuSamples.filter(x=>x.segmentIndex===null).length,1);
+ assert.equal(r.peakRows.length,4);
+ assert.equal(r.peakRows[0].count,2);
+ assert.equal(r.peakRows[0].reps[0],'为张旋而来[鼓掌]');
+ assert.equal(r.danmakuTotal,474);
+ assert.equal(r.commentCount,1680);
+ assert.equal(r.partial,true);
  // 无台词无弹幕的边界
  const empty=buildEpisodeReport({title:'空剧',ep:2,segments:[],danmaku:[]});
- assert.match(empty.markdown,/未识别到台词/);
- assert.match(empty.markdown,/未采到带时间码的弹幕样本/);
+ assert.match(empty.markdown,/## 时间轴\n\n未识别到台词/);
  assert.equal(empty.srt,'');
  assert.equal(empty.title,'红果剧场：空剧 第2集');
+ assert.equal(empty.danmakuSamples.length,0);
+ assert.equal(empty.peakRows.length,0);
 });
 
-test('报告与 check.mjs 口径兼容：时间轴可被拆剧报告检查解析，弹幕行不计入台词',()=>{
+test('报告与 check.mjs 口径兼容：时间轴可被拆剧报告检查解析，弹幕不再参与台词',()=>{
  const r=buildEpisodeReport({title:'测试剧',ep:3,segments:SEGMENTS,danmaku:DANMAKU});
  // 与 server.mjs /api/check 的 report 分支相同的抽取方式
  const text=r.markdown.split('## 时间轴\n').at(-1).split('## 未匹配片段的弹幕')[0].split('\n').map(v=>/^\s+- 弹幕 /.test(v)?'':v).join('\n');
@@ -214,7 +218,6 @@ test('报告与 check.mjs 口径兼容：时间轴可被拆剧报告检查解析
  assert.equal(res.stats.lines,4);
  assert.equal(res.stats.dialogueChars,[...'你终于来了'].length+[...'我等了你三年'].length+[...'别走'].length+[...'我送你'].length);
  assert.equal(res.stats.dialogueChars,5+6+2+3);
- // 片段内弹幕不应被当成台词
  assert.equal(res.stats.lines,4);
 });
 

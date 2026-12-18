@@ -316,6 +316,40 @@ export function parseReport(markdown) {
   };
 }
 
+/**
+ * 剧场剧本报告现在把弹幕从 Markdown 里拿掉了（纯台词），弹幕样本/峰值只保存在
+ * 报告记录的结构化字段（danmakuSamples / peaks / danmakuSampleCount / danmakuTotal /
+ * commentCount / partial）。拆解前把结构化字段并回 parseReport 的结果，保持「边看边拆」
+ * 的弹幕维度；旧的含弹幕 Markdown 仍由 parseReport 直接解析，二者可叠加。
+ */
+export function attachReportDanmaku(parsed, report) {
+  if (!parsed || typeof parsed !== 'object' || !report || typeof report !== 'object') return parsed;
+  const samples = Array.isArray(report.danmakuSamples) ? report.danmakuSamples : null;
+  if (samples) {
+    if (!parsed.danmaku.length) {
+      parsed.danmaku = samples
+        .filter((x) => x && Number.isFinite(Number(x.timeMs)) && x.segmentIndex !== null && x.segmentIndex !== undefined && Number.isFinite(Number(x.segmentIndex)) && Number(x.segmentIndex) >= 0 && String(x.text ?? '').trim() !== '')
+        .map((x) => ({timeMs: Number(x.timeMs), text: String(x.text), likes: Number(x.likes) || 0, segmentIndex: Number(x.segmentIndex)}));
+    }
+    if (!parsed.orphan.length) {
+      parsed.orphan = samples
+        .filter((x) => x && Number.isFinite(Number(x.timeMs)) && (x.segmentIndex === null || x.segmentIndex === undefined) && String(x.text ?? '').trim() !== '')
+        .map((x) => ({timeMs: Number(x.timeMs), text: String(x.text), likes: Number(x.likes) || 0, segmentIndex: null}));
+    }
+  }
+  if (Array.isArray(report.peaks) && !parsed.peaks.length) {
+    parsed.peaks = report.peaks
+      .filter((p) => p && Number.isFinite(Number(p.startMs)) && Number.isFinite(Number(p.endMs)) && Number.isFinite(Number(p.count)))
+      .map((p) => ({startMs: Number(p.startMs), endMs: Number(p.endMs), count: Number(p.count), reps: Array.isArray(p.reps) ? p.reps.map(String) : []}));
+  }
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+  if (parsed.danmakuSampleCount == null) parsed.danmakuSampleCount = num(report.danmakuSampleCount);
+  if (parsed.danmakuTotal == null) parsed.danmakuTotal = num(report.danmakuTotal);
+  if (parsed.commentCount == null) parsed.commentCount = num(report.commentCount);
+  if (report.partial === true) parsed.partial = true;
+  return parsed;
+}
+
 /** 从任意报告抽取可做爆款拆解的正文（无时间轴时的兜底）：去标题/来源/指标表/元信息/弹幕表，保留正文。 */
 export function extractReportBody(markdown) {
   const md = String(markdown ?? '').replace(/\r\n?/g, '\n');
@@ -1026,7 +1060,7 @@ export function createBreakdown({s, dir, chat, isConfigured, resolveExtractPaths
     const report = findTheaterReport({reportId, seriesTitle, episodeIndex});
     if (!report) return fail(WATCH_NO_REPORT_MSG, 400);
     if (!modelConfigured()) return fail(CONFIG_MSG, 400);
-    const parsed = parseReport(report.markdown ?? '');
+    const parsed = attachReportDanmaku(parseReport(report.markdown ?? ''), report);
     const {segments} = parsed;
     if (!segments.length) return fail('该报告没有可用的时间轴/字幕内容，无法生成爆款拆解；请选择红果剧场转写报告或上传的字幕/视频报告。', 400);
     const reportSeries = parsed.seriesTitle || seriesTitle || '未命名短剧';
@@ -1246,7 +1280,7 @@ export function createBreakdown({s, dir, chat, isConfigured, resolveExtractPaths
     const report = readReport(reportId);
     if (!report) return fail('未找到要拆解的报告，请刷新报告列表后重试。', 400);
     if (!modelConfigured()) return fail(CONFIG_MSG, 400);
-    const parsed = parseReport(report.markdown ?? '');
+    const parsed = attachReportDanmaku(parseReport(report.markdown ?? ''), report);
     const isTheater = parsed.isTheater || /^红果剧场[：:]/.test(report.title ?? '');
     let segments = parsed.segments;
     let transcriptSource, material, sourceLine, title;
