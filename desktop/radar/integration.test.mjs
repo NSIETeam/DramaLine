@@ -40,6 +40,11 @@ test('打包接口：首屏自动预测、跨会话批注、报告和章节检�
    const res=await fetch(origin+'/api/media?file='+MEDIA,{headers:{Range:range}});assert.equal(res.status,416,range);assert.equal(res.headers.get('content-range'),'bytes */1000',range);await res.arrayBuffer();
   }
 
+  // /api/series：未缓存的未知剧集返回 400 中文提示，而不是 503 通用错误。
+  const missingSeries=await fetch(origin+'/api/series?id=00000000-0000-4000-8000-000000000000&offline=1');
+  assert.equal(missingSeries.status,400);
+  assert.equal((await missingSeries.json()).error,'请先搜索剧名');
+
   // storage.mjs：已存在数据目录收紧为 0700；DB 及 WAL/SHM 为 0600（只改权限，不改数据）。
   if(process.platform!=='win32'){
    assert.equal((await stat(db)).mode&0o777,0o700,'data dir 0700');
