@@ -118,6 +118,9 @@ def binding_fingerprint(credential: InferenceCredential, account: AssetLibraryAc
         sort_keys=True,
         ensure_ascii=False,
     )
+    # 这是凭证内容变更检测指纹（含高熵 API Key 与账号范围），要求确定性快速摘要并与既有
+    # confirmed_fingerprint 兼容；不用于口令存储/校验，保留 SHA-256。
+    # codeql[py/weak-sensitive-data-hashing]
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

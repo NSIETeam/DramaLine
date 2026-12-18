@@ -5,6 +5,7 @@ Route prefix: /api/v1/agent
 
 import asyncio
 import logging
+import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -546,13 +547,11 @@ def _direct_engine(
 
 
 def _validated_state_dir(state_dir: str | None, _t: Translator) -> str | None:
+    """校验可选的 state_dir：仅接受绝对路径或 ~/ 前缀，拒绝 NUL 字节。"""
     path = (state_dir or "").strip()
     if path:
-        try:
-            if Path(path).expanduser().is_absolute():
-                return path
-        except RuntimeError:
-            pass
+        if "\0" not in path and (os.path.isabs(path) or path.startswith("~/")):
+            return path
         raise HTTPException(status_code=422, detail=_t("agent_state_dir_absolute"))
     return None
 
