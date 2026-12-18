@@ -312,10 +312,17 @@ def ensure_auth_password(env_path: str | None = None) -> str:
             # 使用原地写入（truncate + write）保留 inode，兼容 Docker bind mount
             with open(env_file, "r+", encoding="utf-8") as f:
                 f.seek(0)
+                # AUTH_PASSWORD 是本机/容器部署的引导凭据，按产品约定回写 .env 供运维读取（下方收紧为 0600）；
+                # 它不是多用户口令库，无法改为不可逆存储后仍让运维取回密码。
+                # codeql[py/clear-text-storage-sensitive-data]
                 f.write(new_content)
                 f.truncate()
         else:
+            # 同上：本地 .env 是部署者读取自动生成引导密码的位置。
+            # codeql[py/clear-text-storage-sensitive-data]
             env_file.write_text(f"AUTH_PASSWORD={password}\n", encoding="utf-8")
+        with contextlib.suppress(OSError):
+            env_file.chmod(0o600)
     except OSError:
         logger.warning("无法写入 .env 文件: %s", env_path)
 
@@ -330,6 +337,9 @@ _API_KEY_CACHE_MAX = 512
 
 def hash_api_key(key: str) -> str:
     """计算 API Key 的 SHA-256 哈希。"""
+    # API Key 是 128 位随机 token（非用户口令），作为数据库查找索引并与既有 key_hash 兼容；
+    # 换成慢速口令 KDF 会拖慢鉴权且使已签发 Key 全部失效，保留 SHA-256。
+    # codeql[py/weak-sensitive-data-hashing]
     return hashlib.sha256(key.encode()).hexdigest()
 
 
