@@ -38,6 +38,7 @@
 | `server/src/server.js` | `/stream` 直接调用时兜底校验 `vid`/`series_id` 为纯数字（非法 400）；`/video_url` 在只有 BVC2 片源时返回 `200 + codec=bytevc2 + playable=false + detail`（不再误报 404「无直链」）；上游取流失败（空响应/限流/熔断等）返回 `502 + detail`，确实无直链时保留 `404`；`urlInfo()` 记录非 BVC2 异常原因 |
 | `server/src/core/keystore.js` | `apikeys.json` 以 `0600` 写入并 chmod；`config` 目录尽量收紧为 `0700` |
 | `server/src/service/download.js` | `GET/POST /download/task` 快照增量补充 `files:[{index,size}]`（已成功落盘分集），供调用方显示真实文件名；原字段不变 |
+| `server/src/service/app-source.js` | 播放取流每次注册一个全新匿名设备身份（`getPlaybackDevice({fresh:true})`），空响应时换新身份重试一次；修复同一身份复用后被上游判空导致「第一集能播、第二集起播不了」 |
 
 ## `/video_url` 的现状与使用约定（重要）
 

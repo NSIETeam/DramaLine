@@ -33,8 +33,9 @@ const HERE=dirname(fileURLToPath(import.meta.url));
 const BUNDLED_HGWEB=join(HERE,'hgweb');
 // 包内 hgweb 内容变更时递增；与 package.json 的 version 一起决定是否复用 <dir>/hgweb-app。
 // rev 2：hgweb 增加 stream 缓存路径兜底、/video_url BVC2/错误映射、keystore 0600、download files；
-// 递增后旧数据目录的 hgweb-app 会被重新复制，确保安全补丁覆盖旧副本。
-const BUNDLE_REV='2';
+// rev 3：hgweb 播放取流每次使用全新匿名设备身份（空响应即换身份重试），修复第二集起无法播放；
+// 递增后旧数据目录的 hgweb-app 会被重新复制，确保修复覆盖旧副本。
+const BUNDLE_REV='3';
 const HGWEB_FALLBACK_VERSION='1.4.2';
 const DANMAKU_TTL_MS=10*60*1000;
 const DANMAKU_MAX_PAGES=4;
@@ -350,10 +351,11 @@ export function buildSrt(segments){
 }
 
 /**
- * 纯函数：构建单集报告（Markdown + SRT）。
+ * 纯函数：构建单集剧本报告（Markdown + SRT）。
  * 参数：{title(剧名),ep(集号),segments,danmaku,peaks?,commentCount?,danmakuTotal?,partial?,generatedAt?,windowSec?}
- * 结构：标题 / 来源 / 元信息 / 弹幕共振峰值（10 秒桶） / 口径说明 / 时间轴（含逐段弹幕） / 未匹配片段的弹幕。
- * 时间轴格式与 check.mjs 的拆剧报告口径兼容（- HH:MM:SS,mmm --> HH:MM:SS,mmm：台词；弹幕行以 "  - 弹幕 " 开头）。
+ * 输出：Markdown 只含元信息 / 口径说明 / 台词时间轴（纯剧本，不写弹幕或评论）；
+ *      弹幕样本与峰值另以结构化字段返回（danmakuSamples / peakRows），只供「边看边拆」使用。
+ * 时间轴格式与 check.mjs 的拆剧报告口径兼容（- HH:MM:SS,mmm --> HH:MM:SS,mmm：台词）。
  */
 export function buildEpisodeReport({title,ep,segments=[],danmaku=[],peaks=null,commentCount=null,danmakuTotal=null,partial=false,generatedAt=new Date().toISOString(),windowSec=30}={}){
  const seriesTitle=flatText(title)||'未命名短剧';
@@ -362,21 +364,20 @@ export function buildEpisodeReport({title,ep,segments=[],danmaku=[],peaks=null,c
  const segs=cleanSegments(segments);
  const dm=cleanDanmaku(danmaku);
  const pk=Array.isArray(peaks)?peaks:buildPeaks(dm,{bucketMs:10000,top:8});
- const bucketCount=new Set(dm.map(d=>Math.floor(d.offset_ms/10000))).size;
  const cc=Number.isFinite(Number(commentCount))&&Number(commentCount)>0?Math.round(Number(commentCount)):null;
  const total=Number.isFinite(Number(danmakuTotal))&&Number(danmakuTotal)>0?Math.round(Number(danmakuTotal)):null;
- const dmNote=dm.length
-  ? `${dm.length} 条${partial?'（样本不完整）':''}${total!==null?`；弹幕接口统计 ${total} 条`:''}${cc!==null?`；本集评论数 ${cc} 条`:''}`
-  : '未采到带时间码的弹幕样本';
 
- // 弹幕落到台词片段：[startMs, endMs)；落不进去的单列在文末。
- const perSeg=segs.map(()=>[]);
+ // 结构化弹幕样本（不写入剧本 Markdown；供拆解步骤统计/引用，非全量）
+ const danmakuSamples=[];
  const orphan=[];
  for(const d of dm){
   let hit=-1;
   for(let i=0;i<segs.length;i++){const s=segs[i];if(d.offset_ms>=s.startMs&&d.offset_ms<s.endMs){hit=i;break}}
-  if(hit>=0)perSeg[hit].push(d);else orphan.push(d);
+  const item={timeMs:d.offset_ms,text:d.text,likes:d.likes,segmentIndex:hit>=0?hit:null};
+  danmakuSamples.push(item);
+  if(hit<0)orphan.push(item);
  }
+ const peakRows=pk.slice(0,8).map(p=>({startMs:p.startMs,endMs:p.endMs,count:p.count,reps:p.samples.map(x=>flatText(x.text,26))}));
 
  const L=[];
  L.push(`# ${reportTitle}`,'');
@@ -384,53 +385,27 @@ export function buildEpisodeReport({title,ep,segments=[],danmaku=[],peaks=null,c
  L.push(`- 剧名：${seriesTitle}`);
  L.push(`- 集号：第 ${n} 集`);
  L.push(`- 生成时间：${flatText(generatedAt)}`);
- L.push('- 视频来源：红果剧场公开播放/下载（本机 hongguo-web 解密后落盘的正片）');
  L.push(`- 转写方式：本机 sherpa-onnx zh-zipformer · 16 kHz 单声道 · ${Number(windowSec)||30} 秒分段`);
  L.push(`- 台词片段：${segs.length} 段`);
- L.push(`- 弹幕样本：${dmNote}`);
  L.push('');
 
- L.push('## 弹幕共振峰值（10 秒桶）','');
- if(!pk.length){
-  L.push(dm.length?'弹幕样本过少，未能形成峰值桶。':'暂无带时间码的弹幕，未统计峰值。','');
- }else{
-  const listed=Math.min(pk.length,8);
-  L.push(`共 ${bucketCount} 个非空 10 秒桶；按样本条数取前 ${listed} 个（桶内条数仅代表可采集样本，不代表全量观众）。`,'');
-  L.push('| 时间窗 | 弹幕数 | 代表弹幕（按赞数） |','| --- | ---: | --- |');
-  for(const p of pk.slice(0,8)){
-   const reps=p.samples.map(x=>flatText(x.text,26).replace(/\|/g,'｜')).join('；')||'—';
-   L.push(`| ${formatClock(p.startMs)}–${formatClock(p.endMs)} | ${p.count} | ${reps} |`);
-  }
-  L.push('');
- }
-
  L.push('## 口径说明','');
- L.push('- 本报告不是原始拍摄剧本：台词来自对已下载公开正片的本机语音识别（ASR），不是平台字幕或拍摄台本；仅供研究学习，不可作为版权素材传播。');
+ L.push('- 本剧本只含台词时间轴（Markdown 与 SRT 同源），不含弹幕、评论或平台数据。');
+ L.push('- 台词来自对已下载公开正片的本机语音识别（ASR），不是平台字幕或拍摄台本；仅供研究学习，不可作为版权素材传播。');
  L.push(`- 时间轴：音轨按 ${Number(windowSec)||30} 秒窗口切片送入识别器，时间码由窗口起点加识别器给出的窗内时间得到，精度约 ±1–2 秒；长静音、音乐或多人抢话处可能漏句、并句或错字。`);
- L.push(`- 弹幕：来自 openhongguo 匿名弹幕接口，按时间游标最多取 ${DANMAKU_MAX_PAGES} 页 / 约 ${DANMAKU_MAX_ITEMS} 条；接口只下发精选样本，非全量。${cc!==null?`平台本集评论数为 ${cc} 条（分集元数据 comment_count，评论口径）；`:'平台评论数未取到；'}${total!==null?`弹幕接口统计 ${total} 条；`:''}评论数、弹幕接口统计与可采集样本三者不是同一口径，均不能当作全量弹幕/评论总数。`);
- L.push('- 弹幕共振峰值：按弹幕 offset_ms 归入 10 秒桶计数，只说明“样本中弹幕最密集的 10 秒”，不代表全量观众情绪强度；样本不完整时仅供参考。');
- L.push('- 逐段弹幕：按弹幕时间落入对应台词片段（片段起点 ≤ t < 片段终点）；未落入任何片段的弹幕单列在文末（若有）。');
  L.push('');
 
  L.push('## 时间轴','');
  if(!segs.length){
   L.push('未识别到台词。','');
  }else{
-  segs.forEach((s,i)=>{
-   L.push(`- ${formatTimecode(s.startMs)} --> ${formatTimecode(s.endMs)}：${s.text}`);
-   for(const d of perSeg[i])L.push(`  - 弹幕 ${formatTimecode(d.offset_ms)}：${d.text}${d.likes>0?`（赞 ${d.likes}）`:''}`);
-  });
-  L.push('');
- }
-
- if(orphan.length){
-  L.push('## 未匹配片段的弹幕','');
-  for(const d of orphan)L.push(`- 弹幕 ${formatTimecode(d.offset_ms)}：${d.text}${d.likes>0?`（赞 ${d.likes}）`:''}`);
+  for(const s of segs)L.push(`- ${formatTimecode(s.startMs)} --> ${formatTimecode(s.endMs)}：${s.text}`);
   L.push('');
  }
 
  const srt=buildSrt(segs);
- return {title:reportTitle,markdown:L.join('\n'),srt,peaks:pk,segmentCount:segs.length,danmakuCount:dm.length,orphanCount:orphan.length};
+ return {title:reportTitle,markdown:L.join('\n'),srt,peaks:pk,peakRows,segmentCount:segs.length,danmakuCount:dm.length,orphanCount:orphan.length,
+  danmakuSamples,danmakuTotal:total,commentCount:cc,partial:!!partial};
 }
 
 /** 把识别/抽取异常收敛成中文短句（用于 job.error）。 */
@@ -1588,18 +1563,18 @@ export function createTheater({s,dir,commentFetcher}={}){
      }
      if(!asrOk)continue;
 
-     // 弹幕（尽力而为：失败不拖垮报告）
+     // 拆解用弹幕样本（尽力而为：失败不影响剧本；样本不写入剧本 Markdown）
      let dm={items:[],total:null,partial:false,pages:0};
      let dmNote='';
      try{
-      step(`弹幕采集 · 第${ep.index}集`,'running');
+      step(`拆解素材（弹幕样本）· 第${ep.index}集`,'running');
       const client=await getDanmakuClient();
       dm=await collectDanmaku({client,seriesId,episodeId:ep.vid,minDelayMs:200});
       dmNote=`${dm.items.length} 条${dm.partial?'（样本不完整）':''}`;
-      step(`弹幕采集 · 第${ep.index}集`,'done',`${dmNote}${dm.total!==null?`；平台统计 ${dm.total} 条`:''}`);
+      step(`拆解素材（弹幕样本）· 第${ep.index}集`,'done',`${dmNote}${dm.total!==null?`；平台统计 ${dm.total} 条`:''}（仅拆解用，不写入剧本）`);
      }catch(e){
       const detail=String(e?.message||'弹幕获取失败').slice(0,80);
-      step(`弹幕采集 · 第${ep.index}集`,'done',`弹幕不可用，仅生成台词稿（${detail}）`);
+      step(`拆解素材（弹幕样本）· 第${ep.index}集`,'done',`弹幕样本不可用，不影响剧本（${detail}）`);
      }
 
      // 生成报告并存入共享剧本库
@@ -1626,13 +1601,20 @@ export function createTheater({s,dir,commentFetcher}={}){
        srt:built.srt,
        seriesId,
        episode:ep.index,
+       vid:ep.vid,
        createdAt:new Date().toISOString(),
        danmakuCount:built.danmakuCount,
+       danmakuSamples:built.danmakuSamples,
+       peaks:built.peakRows,
+       danmakuSampleCount:built.danmakuSamples.length,
+       danmakuTotal:built.danmakuTotal,
+       commentCount:built.commentCount,
+       partial:built.partial,
       };
       s.put('report',reportId,report);
       job.reportIds.push(reportId);
       job.reports=[...(job.reports??[]),{id:reportId,title:built.title,episode:ep.index}];
-      step(`生成报告 · 第${ep.index}集`,'done',`已存入剧本库 · ${built.segmentCount} 段台词 / ${built.danmakuCount} 条弹幕${dm.partial?'（样本不完整）':''}`);
+      step(`生成报告 · 第${ep.index}集`,'done',`已存入剧本库 · ${built.segmentCount} 段台词`);
      }catch(e){
       const detail=String(e?.message||'报告生成失败').slice(0,120);
       step(`生成报告 · 第${ep.index}集`,'error',detail);

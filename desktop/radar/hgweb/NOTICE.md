@@ -38,6 +38,7 @@
 3. `server/src/core/keystore.js`：`save()` 将 `apikeys.json` 以 `0600` 写入（并在写入后 `chmod 0600`），`config` 目录尽量收紧为 `0700`。
 4. `server/src/service/download.js`：任务快照增量补充 `files: [{index,size}]`（已成功落盘的分集），供调用方展示真实文件名；原有字段不变。
 5. 许可/说明文档：新增 `NOTICE.md`、`LICENSE-GPL-3.0.txt`，并更新 `README.md`。
+6. `server/src/service/app-source.js`：播放取流不再复用进程级匿名设备身份，每次取流注册全新身份；空响应时换新身份重试一次（原身份被判空会导致后续分集全部取不到流）。
 
 ## 4. 「红果剧场」评论列表对 `thl-sign.js` 的复用
 

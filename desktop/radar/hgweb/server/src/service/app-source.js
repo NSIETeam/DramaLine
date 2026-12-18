@@ -183,10 +183,11 @@ async function fetch(vid, quality, opts) {
   }
 
   // ---- 1. 播放取流：单集接口 + 便携签名器 ----
-  // 身份进程内复用（见 playback-device.js）。
+  // 身份进程内复用（见 playback-device.js）；空响应时换新身份重试（见下）。
   const legacyBody = zlib.gzipSync(Buffer.from(Json.stringify(v5Payload(vid))));
-  const model = await paced(async () => {
-    const identity = await getPlaybackDevice();
+
+  // 用一条注册身份跑完整条取流链（单集接口 -> video_tab 恢复 -> 旧 player/v1 回退）。
+  const attemptModel = async (identity) => {
     let firstError = null;
     try {
       return modelOfSingle(await postVideoModel(vid, identity), vid);
@@ -212,6 +213,22 @@ async function fetch(vid, quality, opts) {
     } catch (error) {
       if (!isRecoverableEmpty(error)) throw error;
       throw firstError;
+    }
+  };
+
+  const model = await paced(async () => {
+    // 播放身份视为一次性：复用同一身份在取过流之后会被上游判重（整条取流链返回
+    // HTTP 200 空响应），表现为第一集能播、下一集起全部播不了。每次取流注册一个
+    // 全新匿名设备身份，避免旧身份被拖黑；注册失败/限流仍由 playback-device 冷却。
+    const identity = await getPlaybackDevice({fresh: true});
+    try {
+      return await attemptModel(identity);
+    } catch (error) {
+      // 空响应不一定是上游整体故障：也可能是这个身份刚好被判空。Retry-After 限流
+      // 与业务拒绝不换身份重试；其余空响应换一个全新身份再跑一遍链。
+      if (!isRecoverableEmpty(error)) throw error;
+      const another = await getPlaybackDevice({fresh: true});
+      return await attemptModel(another);
     }
   });
 
