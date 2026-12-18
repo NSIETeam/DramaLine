@@ -130,6 +130,32 @@
 
  const BOARD_NAMES={hot:'热门榜',recommend:'推荐榜',new:'最新榜'};
 
+ // ==================== 只读上下文钩子（供「拆爆款 · 边看边拆」读取） ====================
+ // 只写 window.__theaterCtx 并派发 'theater:ctx' 事件，不改变剧场任何既有逻辑/文案/请求。
+ // 在选中剧/集、解析完成（job.reports 含 episode）时发布；reportIds 为本会话内解析出的剧场转写报告。
+ function publishTheaterCtx(){
+  try{
+   if(!st.series){
+    window.__theaterCtx=null;
+    window.dispatchEvent(new CustomEvent('theater:ctx',{detail:null}));
+    return;
+   }
+   const ep=st.ep||null;
+   const hit=ep&&st.reportMap?st.reportMap[ep.index]:null;
+   const detail={
+    seriesId:st.series.id??'',
+    seriesTitle:st.series.title||'',
+    episodeIndex:ep?ep.index:null,
+    episodeTitle:ep?.title||'',
+    episodeVid:ep?.vid||'',
+    reportIds:hit&&hit.reportId?[hit.reportId]:[],
+    parsedAt:hit?.parsedAt||null,
+   };
+   window.__theaterCtx=detail;
+   window.dispatchEvent(new CustomEvent('theater:ctx',{detail}));
+  }catch{}
+ }
+
  // ==================== 样式 ====================
 
  const CSS=`
@@ -390,6 +416,7 @@
 
  function clearSeriesSelection({keepPlayer=false}={}){
   st.series=null;st.meta=null;st.episodes=[];st.ep=null;st.danmaku=[];st.danmakuLoaded=false;
+  publishTheaterCtx();
   if(st.els.seriesCard)st.els.seriesCard.hidden=true;
   if(st.els.jobsCard)st.els.jobsCard.hidden=!(st.jobRunning||st.taskRunning);
   if(!keepPlayer)closePlayer();
@@ -563,6 +590,7 @@
    st.els.sMeta.textContent=bits.join(' · ')||'—';
    renderEpisodes(eps);
    updateControls();
+   publishTheaterCtx();
   }catch(e){
    if(seq!==st.seriesSeq)return;
    st.els.sMeta.textContent='分集读取失败';
@@ -744,6 +772,7 @@
   loadDanmaku(ep);
   // 评论（剧集级）：同一部剧只自动加载一次，切集不重复请求；失败后由「重试」手动加载。
   if(st.commentsSeries!==st.series?.id)loadComments(1);
+  publishTheaterCtx();
   st.els.playerCard.scrollIntoView({block:'nearest'});
  }
 
@@ -1192,6 +1221,15 @@
      if(job.warning)bits.push(job.warning);
      setNotice('tgTaskMsg',bits.join('；')+'。','ok');
      showJobActions([libraryBtn()]);
+     // 只读钩子：把本次解析出的报告号按集记下，供「边看边拆」自动带入本集转写报告。
+     try{
+      const map=st.reportMap||(st.reportMap={});
+      const parsedAt=job.finishedAt||new Date().toISOString();
+      const repList=Array.isArray(job.reports)?job.reports:[];
+      for(const r of repList){if(r&&r.id&&Number.isFinite(Number(r.episode)))map[Number(r.episode)]={reportId:r.id,parsedAt};}
+      if(ids.length===1&&!repList.length&&st.ep)map[st.ep.index]={reportId:ids[0],parsedAt};
+      publishTheaterCtx();
+     }catch{}
     }else{
      const err=job.error||'剧本解析失败';
      const errStep=[...(job.steps||[])].reverse().find(s=>s.status==='error');

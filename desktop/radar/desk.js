@@ -47,7 +47,7 @@ function options(id,items,label,selected){const el=$(id);el.replaceChildren(new 
 function bookControls(){const off=offline();for(const id of ['fqFetch','fqUpdate','linkBook','fqText','fqImport'])$(id).disabled=off;}
 $('offline').addEventListener('change',bookControls);
 async function library(){const data=await api('books');books=data.books;titles=data.titles;options('library',books,'选择已导入的书',activeBook);options('fqBooks',titles,'选择已跟踪小说',$('fqBooks').value||titles[0]?.id);drawNovel();bookControls()}
-$('tabBook').onclick=()=>{page(false);$('radar').hidden=true;$('shelf').hidden=false;$('tabBook').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');library().catch(note)};
+$('tabBook').onclick=()=>{if(window.Shell&&window.Shell.go){window.Shell.go('me','more');return}page(false);$('radar').hidden=true;$('shelf').hidden=false;$('tabBook').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');library().catch(note)};
 function drawNovel(){const x=titles.find(t=>t.id===$('fqBooks').value);$('bookPlot').replaceChildren();$('fqInfo').textContent='';$('fqNote').textContent='';if(!x)return;
  $('fqInfo').textContent=`${x.title} · ${x.author}　${x.metric} ${num(x.value)}`;
  const days=[...new Map(x.history.map(p=>[p.date,p])).values()];const intra=days.length===1;const pts=intra?x.history.map(p=>({...p,time:new Date(Date.parse(p.at)+28800000).toISOString().slice(11,16)})):days;
@@ -69,9 +69,13 @@ $('silentMode').onclick=()=>job(false);$('pauseBook').onclick=()=>job(true);
 function archiveControls(){$('fillHistory').disabled=offline()||$('fillHistory').dataset.busy==='1'}
 $('offline').addEventListener('change',archiveControls);archiveControls();
 $('fillHistory').onclick=async()=>{if(offline())return;const b=$('fillHistory');b.dataset.busy='1';archiveControls();$('archiveStatus').textContent='正在按剧目核对公开历史记录…';try{const r=await api('archive',{},post);$('archiveStatus').textContent=`本轮读取 ${r.count} 部，共 ${r.points} 个观测点。没有档案的剧不补值。`;auto=true;chosen=[];await load()}catch(e){$('archiveStatus').textContent=e.message}finally{b.dataset.busy='0';archiveControls()}};
-$('addTitle').onclick=()=>$('tabBook').click();
+$('addTitle').onclick=()=>{if(window.Shell&&window.Shell.go)window.Shell.go('me','more');else $('tabBook').click()};
 $('tabInsight').onclick=async()=>{
+ if(window.Shell&&window.Shell.go){window.Shell.go('me','more');return}
  page(false);$('tabRadar').setAttribute('aria-pressed','false');$('radar').hidden=true;$('insight').hidden=false;$('tabInsight').setAttribute('aria-pressed','true');
+ await loadInsight();
+};
+async function loadInsight(){
  const root=$('briefs');root.replaceChildren();
  try{
   const result=await api('insights');$('briefDate').textContent=`对照 ${result.start} 至 ${result.end} · 不含今天　｜　最新热榜 ${result.latest||'未采集'}`;
@@ -82,12 +86,13 @@ $('tabInsight').onclick=async()=>{
    const titlePicker=node('select');titlePicker.setAttribute('aria-label','查看小说日线');c.novels.forEach(n=>titlePicker.add(new Option(n.title,n.id)));const novelChart=node('div'),novelNote=node('small'),bookDetails=node('p');left.append(titlePicker,bookDetails,novelChart,novelNote);
    titlePicker.onchange=()=>{const n=c.novels.find(n=>n.id===titlePicker.value);bookDetails.textContent=`原分类：${n.category} · 最近阅读数 ${num(n.value)} · 完整日 ${n.points.length}/14`;novelNote.textContent='';novelChart.replaceChildren();if(n.points.length)plot(novelChart,[{title:n.title,points:n.points}],novelNote);else novelNote.textContent='尚无完整日记录。当天多次采样不作为多日趋势。'};titlePicker.onchange();
    right.append(node('h3','红果 · 同题材短剧'),node('p',c.latestShare==null?'暂无有效榜单或主分类。':`前 30 里有 ${c.examples.length} 部，热度占比 ${pct(c.latestShare)}。`));
-   for(const title of c.examples.slice(0,3)){const b=node('button',title,'quiet');b.onclick=()=>{page(false);$('filter').value=title;$('topicFilter').value='';renderRows();$('trend').scrollIntoView({block:'center'})};right.append(b)}
+   for(const title of c.examples.slice(0,3)){const b=node('button',title,'quiet');b.onclick=()=>{if(window.Shell&&window.Shell.openRadar)window.Shell.openRadar();else page(false);$('filter').value=title;$('topicFilter').value='';renderRows();$('trend').scrollIntoView({block:'center'})};right.append(b)}
    if(c.drama.points.length){const chart=node('div'),tip=node('small');right.append(chart,tip);plot(chart,[{title:'榜内份额（%）',points:c.drama.points.map(p=>({...p,heat:+(100*p.heat).toFixed(2)}))}],tip)}
    card.append(node('small','两端刻度独立。只看同类变化，不表示同名改编或市场缺口。'));
   }
  }catch(e){root.append(node('p',e.message,'notice error'))}
-};
+}
+window.loadInsight=loadInsight;
 // —— 预测与凭据 ——
 function renderForecasts(d){const root=$('forecastList');root.replaceChildren();const rows=[...(d.pending||[]),...(d.settled||[])].sort((a,b)=>String(b.targetDate).localeCompare(String(a.targetDate)));
  if(!rows.length){root.append(node('p','暂无预测记录。连续 14 天数据达标后可生成。','empty'));return}
@@ -111,7 +116,7 @@ async function loadForecasts(){try{renderForecasts(await api('forecast'))}catch(
 // —— 团队共享剧本库与批注 ——
 let noteTarget=null,lastReportId=null;
 function showReportHook(data){lastReportId=data?.id??null;$('checkReport').disabled=!lastReportId;$('checkPanel').hidden=true}
-$('tabLibrary').onclick=()=>{page(false);$('radar').hidden=true;$('tabRadar').setAttribute('aria-pressed','false');$('tabLibrary').setAttribute('aria-pressed','true');$('libraryPage').hidden=false;renderLibrary()};
+$('tabLibrary').onclick=()=>{if(window.Shell&&window.Shell.go){window.Shell.go('me','library');return}page(false);$('radar').hidden=true;$('tabRadar').setAttribute('aria-pressed','false');$('tabLibrary').setAttribute('aria-pressed','true');$('libraryPage').hidden=false;renderLibrary()};
 $('libraryRefresh').onclick=renderLibrary;
 let checkSeq=0,checkArgs,checkLabel;
 $('closeCheck').onclick=()=>{$('checkPanel').hidden=true};
@@ -123,7 +128,7 @@ async function refreshNotes(){if(!noteTarget)return;try{const d=await api('notes
  for(const n of d.notes){const row=node('div',null,'dayline');row.append(node('b',(n.anchor||'全文')+' · '+(n.at||'').slice(0,10)),node('small',n.text));const del=node('button','删除');del.onclick=async()=>{if(!confirm('确定删除这条批注？'))return;await api('noteDelete',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:n.id})});refreshNotes();renderLibrary()};row.append(del);root.append(row)}}catch(e){$('noteList').textContent=e.message}}
 $('noteAdd').onclick=async()=>{const text=$('noteText').value.trim();if(!noteTarget||!text)return;try{await api('note',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({targetKind:noteTarget.kind,targetId:noteTarget.targetId,anchor:$('noteAnchor').value.trim(),text})});$('noteText').value='';refreshNotes();renderLibrary()}catch(e){$('noteList').textContent=e.message}};
 $('noteClose').onclick=()=>{$('notePanel').hidden=true};
-async function runCheck(args,label){const seq=++checkSeq;checkArgs=args;checkLabel=label;const box=$('checkPanel');const anchor=!$('studio').hidden?$('reports'):!$('shelf').hidden?$('reader'):$('libraryPanel');anchor.after(box);box.hidden=false;box.scrollIntoView({block:'center'});$('checkTarget').textContent=label||'';const root=$('checkResults');root.replaceChildren(node('p','检查中…'));
+async function runCheck(args,label){const seq=++checkSeq;checkArgs=args;checkLabel=label;const box=$('checkPanel');box.hidden=false;box.scrollIntoView({block:'center'});$('checkTarget').textContent=label||'';const root=$('checkResults');root.replaceChildren(node('p','检查中…'));
  try{const r=await api('check',{},{...post,headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,band:$('checkBand').value,banned:$('banned').value.split(/[，,]/).map(x=>x.trim()).filter(Boolean)})});if(checkSeq!==seq)return;root.replaceChildren();
   const stats=node('p',`场景 ${r.stats.scenes} · 行 ${r.stats.lines} · 对白 ${r.stats.dialogueChars} 字 · 估算 ${Math.round(r.stats.estimatedSeconds)} 秒`);
   root.append(stats);
@@ -139,8 +144,13 @@ async function renderLibrary(){const root=$('libraryList');try{const d=await api
  for(const it of d.items){const tr=tbody.insertRow();tr.insertCell().textContent=it.kind==='report'?'拆剧报告':'小说台本';tr.insertCell().textContent=it.title||'(未命名)';tr.insertCell().textContent=it.source||'—';
   tr.insertCell().textContent=it.at?new Date(it.at).toLocaleString('zh-CN',{hour12:false}).slice(5,16):'—';tr.insertCell().textContent=String(it.notes??0);
   const cell=tr.insertCell();const open=node('button','打开');open.onclick=async()=>{
-   if(it.kind==='book'){page(false);$('shelf').hidden=false;$('tabRadar').setAttribute('aria-pressed','false');$('tabBook').setAttribute('aria-pressed','true');await library();await chooseBook(it.id);if(it.done) {reading=true;await readChapter()}$('reader').scrollIntoView()}
-   else{page(true);$('tabStudio').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');const r=await api('report',{id:it.id});reportSeq++;if(!state.reports.some(x=>x.id===it.id))state.reports.unshift(it);reportOptions(it.id);showReport(r);$('reports').scrollIntoView()}};cell.append(open);
+   if(it.kind==='book'){
+    if(window.Shell&&window.Shell.openShelfBook){await window.Shell.openShelfBook(it.id,{done:!!it.done});return}
+    page(false);$('shelf').hidden=false;$('tabRadar').setAttribute('aria-pressed','false');$('tabBook').setAttribute('aria-pressed','true');await library();await chooseBook(it.id);if(it.done) {reading=true;await readChapter()}$('reader').scrollIntoView()
+   }else{
+    if(window.Shell&&window.Shell.openReport){await window.Shell.openReport(it.id);return}
+    page(true);$('tabStudio').setAttribute('aria-pressed','true');$('tabRadar').setAttribute('aria-pressed','false');const r=await api('report',{id:it.id});reportSeq++;if(!state.reports.some(x=>x.id===it.id))state.reports.unshift(it);reportOptions(it.id);showReport(r);$('reports').scrollIntoView()
+   }};cell.append(open);
   const nb=node('button','批注');nb.onclick=()=>openNotes(it);cell.append(nb);
   {const cb=node('button',it.kind==='book'?'检查首章':'检查');cb.onclick=()=>runCheck({kind:it.kind,id:it.id,n:0},it.title);cell.append(cb)}}
  root.append(t)}catch(e){root.replaceChildren(node('p',e.message,'error'))}}

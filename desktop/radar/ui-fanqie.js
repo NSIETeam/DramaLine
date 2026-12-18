@@ -64,6 +64,7 @@
     '#fanqie .fq-chbtn:disabled{opacity:.5;cursor:not-allowed;text-decoration:line-through}',
     '#fanqie .fq-lock{flex:none;font-size:11px;border:1px solid var(--line);border-radius:3px;padding:0 5px;color:var(--sub);background:#f5f5f5}',
     '#fanqie .fq-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}',
+    '#fanqie .fq-planbtn{font-weight:700;letter-spacing:.02em}',
     '#fanqie .fq-importbox{margin-top:14px;border-top:1px dashed var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}',
     '#fanqie .fq-consent{display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;line-height:1.6}',
     '#fanqie .fq-consent input{width:16px;height:16px;flex:none;margin-top:2px}',
@@ -106,7 +107,7 @@
     '  <div class="fq-reader-head"><h2 id="fqReaderTitle"></h2><p id="fqReaderMeta"></p></div>',
     '  <p id="fqReaderMsg" class="notice" role="status"></p>',
     '  <div id="fqReaderText" class="fq-reader"></div>',
-    '  <div class="fq-reader-tools"><button type="button" id="fqReaderPrev">上一章</button><button type="button" id="fqReaderNext">下一章</button><button type="button" id="fqReaderBack2">回目录</button><button type="button" id="fqReaderShelf" class="primary">边读边拆（去书架）</button></div>',
+    '  <div class="fq-reader-tools"><button type="button" id="fqReaderPrev">上一章</button><button type="button" id="fqReaderNext">下一章</button><button type="button" id="fqReaderBack2">回目录</button><button type="button" id="fqReaderPlan" class="primary">用这本书做策划 →</button><button type="button" id="fqReaderShelf">边读边拆（去书架）</button></div>',
     '  <small id="fqReaderNote" class="fq-reader-note">口径：仅公开免费章节；字体已解码；不等于全文。锁定章节不可读；图文混排、字体变更或未通过校验的章节会失败关闭并统一提示「不在公开免费范围或字体格式已变化」，不展示未校验文本。阅读数据仅用于研究。</small>',
     '</section>',
   ].join('\n');
@@ -175,6 +176,8 @@
     $('fqReaderBack').onclick = function () { showView(ui.detail ? 'detail' : 'list'); };
     $('fqReaderBack2').onclick = function () { showView(ui.detail ? 'detail' : 'list'); };
     $('fqReaderShelf').onclick = function () { goShelfForBook(); };
+    var readerPlan = $('fqReaderPlan');
+    if (readerPlan) readerPlan.onclick = function () { planBook(ui.book && ui.book.id); };
     var off = $('offline');
     if (off) off.addEventListener('change', function () { updateImportControls(); });
     syncListControls();
@@ -393,6 +396,7 @@
       var d = await api('fanqieRank/book', {id: book.id, ...local()});
       if (seq !== ui.detailSeq || ui.view !== 'detail' || ui.book !== book) return;
       ui.detail = d;
+      setBookCtx(book, d);
       renderDetail();
     } catch (e) {
       if (seq !== ui.detailSeq || ui.view !== 'detail' || ui.book !== book) return;
@@ -473,7 +477,7 @@
     body.append(chapters);
 
     var actions = node('div', null, 'fq-actions');
-    var start = node('button', '开始阅读', 'primary');
+    var start = node('button', '开始阅读');
     start.type = 'button';
     start.id = 'fqStartRead';
     start.disabled = !free.length;
@@ -481,8 +485,17 @@
       var first = d.chapters.find(function (c) { return !c.locked; });
       if (first) openReader(first.n);
     };
-    actions.append(start);
+    // 最小接线：把当前书交给「番茄灵感」工作流做策划（人工修改 → 集纲 → 正文）。
+    var planBtn = node('button', '用这本书做策划 →', 'primary fq-planbtn');
+    planBtn.type = 'button';
+    planBtn.id = 'fqPlanBook';
+    planBtn.title = '把《' + (d.title || b.name || '') + '》交给番茄灵感工作流：AI 生成策划/集纲/正文，每一步由你修改确认';
+    planBtn.onclick = function () { planBook(b && b.id); };
+    actions.append(start, planBtn);
     body.append(actions);
+    if (!free.length) {
+      body.append(node('p', '该目录暂无可读的公开免费章节（可能为图文混排或已锁定）：可阅读锁定前的公开章，或换一本；AI 改编只读取公开免费章节。', 'fq-hint'));
+    }
 
     var box = node('div', null, 'fq-importbox');
     var label = node('label', null, 'fq-consent');
@@ -603,6 +616,61 @@
     }
     try { msg('bookMsg', '已导入书架，但未在列表中找到该书；请点「刷新列表」后再选择。', 'error'); } catch (e) {}
     return false;
+  }
+
+  // ---- 番茄灵感接线：记录当前书并交给工作流 --------------------------------
+  // 只负责把当前书 id / 上下文交给 window.InspireUI；不改变列表、阅读、导入逻辑。
+  function setBookCtx(book, detail) {
+    if (!book || !book.id) return;
+    var ctx = {
+      bookId: String(book.id),
+      title: (detail && detail.title) || book.name || book.title || '',
+      author: (detail && detail.author) || book.author || '',
+      category: (detail && detail.category) || book.category || '',
+      value: detail && detail.value != null ? detail.value : null,
+      freeChapters: detail && detail.chapters ? detail.chapters.filter(function (c) { return !c.locked; }).length : null,
+      at: Date.now(),
+    };
+    window.__fanqieCtx = ctx;
+    try { window.dispatchEvent(new CustomEvent('fanqie:book', { detail: ctx })); } catch (e) {}
+  }
+
+  function planBook(bookId) {
+    var id = String(bookId || (window.__fanqieCtx && window.__fanqieCtx.bookId) || '').trim();
+    if (!/^\d{8,22}$/.test(id)) {
+      say('fqDetailMsg', '书号无效，请重新选择书籍。', 'error');
+      return false;
+    }
+    var prev = window.__fanqieCtx;
+    var ctx = prev && String(prev.bookId) === id
+      ? prev
+      : { bookId: id, title: (ui.detail && ui.detail.title) || (ui.book && ui.book.name) || '', at: Date.now() };
+    window.__fanqieCtx = ctx;
+    try { window.dispatchEvent(new CustomEvent('fanqie:book', { detail: ctx })); } catch (e) {}
+    // 若当前不在番茄灵感页，先切过去（通常已在）。
+    if (window.Shell && typeof window.Shell.current === 'function' && window.Shell.current() !== 'inspire' && typeof window.Shell.go === 'function') {
+      window.Shell.go('inspire');
+    }
+    if (window.InspireUI && typeof window.InspireUI.openBook === 'function') {
+      try {
+        var p = window.InspireUI.openBook(id);
+        if (p && typeof p.then === 'function') p.catch(function () {});
+      } catch (e) {}
+    } else {
+      // 回退：把书号挂到全局，等 Shell / InspireUI 就绪后读取。
+      window.__pendingBookId = id;
+      try { window.dispatchEvent(new CustomEvent('inspire:open', { detail: { id: id } })); } catch (e) {}
+      if (window.Shell && typeof window.Shell.go === 'function') window.Shell.go('inspire');
+      else { var tab = $('tabFanqie'); if (tab) tab.click(); }
+    }
+    // 滚动到工作流区域（书详情在页面上方，按钮点击后直接进入参数/步骤）。
+    setTimeout(function () {
+      var el = $('inspireFlow');
+      if (el && typeof el.scrollIntoView === 'function') {
+        try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { el.scrollIntoView(); }
+      }
+    }, 100);
+    return true;
   }
 
   // ---- reader -------------------------------------------------------------

@@ -145,18 +145,267 @@ input::file-selector-button{font:inherit;border:0;border-radius:3px;padding:6px 
 #featurePlot svg,#bookPlot svg{width:100%;display:block;overflow:visible}#ruler{font-size:13px;min-height:24px;font-variant-numeric:tabular-nums}#selectors select{width:29%;min-width:130px;flex-grow:1}#selectors{margin:12px 0}#chartCard{margin:12px 0 20px;padding:18px 22px;border:1px solid #151515}#chartCard h2{font-size:21px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:26px;padding:16px 6px;border-bottom:1px solid #ddd;white-space:pre-wrap;overflow-wrap:anywhere}.pair:hover{background:#f7f7f7}.pair>div:first-child{font:18px/1.9 'Songti SC',serif}.pair>div+div{font-size:15px;line-height:1.9}.shelfbar{position:sticky;top:0;background:white;padding:12px 0;z-index:3;border-bottom:1px solid #aaa}.pair strong{font-weight:700}#shelf select,#fqBooks{max-width:310px}#bookText{width:100%;padding:12px;resize:vertical;font:inherit}#shelf .card{margin-bottom:15px}#featurePlot,#bookPlot{min-width:0;touch-action:pan-y}#featurePlot text,#bookPlot text{fill:#444}#shelf .flex{flex-wrap:wrap}#shelf input{max-width:100%}.dayline{display:flex;gap:15px}.dayline b{white-space:nowrap}#digest{max-height:240px;overflow:auto}.spark{display:block;width:106px;height:35px}#chartSummary{font-size:15px;color:#111;margin-top:8px}#compareSource{font-size:13px}#rowBook{margin-top:10px}@media(max-width:720px){.pair{grid-template-columns:1fr;gap:10px}#chartCard{padding:12px}#selectors select{width:100%}nav{gap:3px;margin-left:0}nav button{font-size:13px}.brand{font-size:15px}.bar{flex-wrap:wrap;height:auto}}
 #briefs .grid{margin:14px 0 0}#briefs h2{font-size:24px}#briefs .badge{background:#151515;color:white}#briefs .grid>div{padding-top:10px;border-top:1px solid #ccc}#briefs p{margin:8px 0;color:#333}#briefs svg{display:block;width:100%}#briefs .evidence{font-size:16px}#briefs b{font-variant-numeric:tabular-nums} @media(max-width:850px){nav{gap:6px;margin-left:6px}nav .navicon{display:none}nav button{font-size:13px;white-space:nowrap}}
 #guide textarea{width:100%;padding:12px;resize:vertical;font:inherit}#wizPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.9 'Songti SC',serif;margin:0}#guide ul{margin:8px 0;padding-left:22px}#guide li{margin:4px 0}#guide table{white-space:normal;text-align:left}#guide td,#guide th{padding:7px 9px;vertical-align:top;border-bottom:1px solid #ddd}#guide .stagebar button{flex:1;min-width:110px}#guide .stagebar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}#guide .stagebar button[aria-pressed=true]{background:#151515;color:#fff;border-color:#151515}
-nav{gap:12px;margin-left:18px}nav button{white-space:nowrap} @media(max-width:1050px){.bar{height:auto;flex-wrap:wrap}nav{width:100%;order:3;overflow:auto;margin:0;height:46px;gap:8px}nav button{flex:none}} #libraryList{overflow:auto}#forecastList{max-height:500px;overflow:auto}.topic-trend{margin-top:10px;border-top:1px solid #ddd;padding-top:8px}.topic-trend-row{display:grid;grid-template-columns:74px 92px 58px 1fr 118px;gap:8px;align-items:center;padding:4px 0;font-size:13px;border:0;background:none;text-align:left;width:100%;cursor:pointer}.topic-trend-row:hover{background:#f5f5f5}.topic-trend-row svg{height:22px;width:100%;display:block}.topic-trend-row b{font-variant-numeric:tabular-nums}.playerWrap{position:relative;background:#000;aspect-ratio:16/9}.playerWrap video{width:100%;height:100%;display:block}.caption{position:absolute;left:0;right:0;bottom:18px;text-align:center;pointer-events:none;padding:0 40px}.caption span{background:rgba(0,0,0,.72);color:#fff;font-size:20px;line-height:1.5;padding:4px 12px}.livestream{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:8px 10px}.livestream .seg{padding:3px 0;border-bottom:1px solid var(--line)}.livestream .seg.cur{background:#eee;font-weight:600}.framestrip{display:flex;gap:6px;overflow:auto;padding:6px 0}.framestrip figure{margin:0;flex:0 0 auto}.framestrip img{height:84px;border:1px solid var(--line)}.framestrip figcaption{font-size:11px;color:var(--sub);text-align:center}.livestream .t{color:var(--sub);font-size:12px;margin-right:8px}.navhint{display:none}@media(max-width:1050px){.navhint{order:4;flex:0 0 100%;margin:0 0 8px;font-size:11px;line-height:1.6;color:var(--sub);text-align:center}.navhint.show{display:block}nav.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px);mask-image:linear-gradient(90deg,transparent,#000 26px)}nav.fade-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}nav.fade-l.fade-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent)}}@media(max-width:620px){.topic-trend-row{grid-template-columns:64px 1fr 1fr 76px;gap:3px 6px;align-items:center;font-size:12px}.topic-trend-row svg{grid-column:1/-1;grid-row:2;height:24px}.topic-trend-row>span:last-child{grid-column:4;grid-row:1;text-align:right}}</style>
+nav{gap:12px;margin-left:18px}nav button{white-space:nowrap} @media(max-width:1050px){.bar{height:auto;flex-wrap:wrap}nav{width:100%;order:3;overflow:auto;margin:0;height:46px;gap:8px}nav button{flex:none}} #libraryList{overflow:auto}#forecastList{max-height:500px;overflow:auto}.topic-trend{margin-top:10px;border-top:1px solid #ddd;padding-top:8px}.topic-trend-row{display:grid;grid-template-columns:74px 92px 58px 1fr 118px;gap:8px;align-items:center;padding:4px 0;font-size:13px;border:0;background:none;text-align:left;width:100%;cursor:pointer}.topic-trend-row:hover{background:#f5f5f5}.topic-trend-row svg{height:22px;width:100%;display:block}.topic-trend-row b{font-variant-numeric:tabular-nums}.playerWrap{position:relative;background:#000;aspect-ratio:16/9}.playerWrap video{width:100%;height:100%;display:block}.caption{position:absolute;left:0;right:0;bottom:18px;text-align:center;pointer-events:none;padding:0 40px}.caption span{background:rgba(0,0,0,.72);color:#fff;font-size:20px;line-height:1.5;padding:4px 12px}.livestream{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:8px 10px}.livestream .seg{padding:3px 0;border-bottom:1px solid var(--line)}.livestream .seg.cur{background:#eee;font-weight:600}.framestrip{display:flex;gap:6px;overflow:auto;padding:6px 0}.framestrip figure{margin:0;flex:0 0 auto}.framestrip img{height:84px;border:1px solid var(--line)}.framestrip figcaption{font-size:11px;color:var(--sub);text-align:center}.livestream .t{color:var(--sub);font-size:12px;margin-right:8px}.navhint{display:none}@media(max-width:1050px){.navhint{order:4;flex:0 0 100%;margin:0 0 8px;font-size:11px;line-height:1.6;color:var(--sub);text-align:center}.navhint.show{display:block}nav.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px);mask-image:linear-gradient(90deg,transparent,#000 26px)}nav.fade-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}nav.fade-l.fade-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent)}}@media(max-width:620px){.topic-trend-row{grid-template-columns:64px 1fr 1fr 76px;gap:3px 6px;align-items:center;font-size:12px}.topic-trend-row svg{grid-column:1/-1;grid-row:2;height:24px}.topic-trend-row>span:last-child{grid-column:4;grid-row:1;text-align:right}}
+/* ===== 0.6 shell: 四页签信息架构（ui-shell.js） ===== */
+:root{--paper:#f6f4ee;--card:#fff;--topbar-h:64px;--shell-radius:14px;--shell-shadow:0 1px 2px rgba(24,22,18,.04),0 10px 28px -22px rgba(24,22,18,.22);--line:#e4dfd4;--sub:#5d5a54}
+html{scroll-padding-top:calc(var(--topbar-h) + 12px)}
+body{background:var(--paper)}
+header.topbar{position:sticky;top:0;z-index:60;background:rgba(255,255,255,.92);-webkit-backdrop-filter:saturate(1.2) blur(12px);backdrop-filter:saturate(1.2) blur(12px);border-bottom:1px solid var(--line)}
+.topbar .bar{height:var(--topbar-h);gap:14px;flex-wrap:nowrap;padding:0 34px}
+.topbar .brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);font-size:20px;font-weight:750;letter-spacing:.5px;white-space:nowrap;flex:none}
+.topbar .brand svg{width:36px;height:36px;flex:none}
+.brand-text{display:flex;flex-direction:column;line-height:1.12}
+.brand-name{font-size:19px;font-weight:750;letter-spacing:.5px}
+.brand-sub{font-size:10px;font-weight:500;letter-spacing:1.8px;color:var(--sub);margin-top:2px}
+.mainnav{display:flex;align-items:center;gap:4px;margin:0 auto;height:auto;width:auto;order:0;overflow:visible;padding:0}
+.mainnav button{height:auto;min-height:42px;border:0;border-radius:11px;background:transparent;color:var(--sub);font-size:15px;font-weight:600;padding:8px 17px;white-space:nowrap;gap:7px;position:static;flex:none;line-height:1.2}
+.mainnav button:hover:not(:disabled){background:#f1eee7;color:var(--ink)}
+.mainnav button[aria-pressed=true]{background:var(--ink);color:#fff}
+.mainnav button[aria-pressed=true]:hover{background:#2a2824}
+.mainnav button:after{content:none!important;display:none!important}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+.offline-check{white-space:nowrap;font-size:13px;color:var(--sub)}
+.offline-check:hover{color:var(--ink)}
+#legacyNav{display:none!important}
+
+/* 页面与页头 */
+.page{animation:shellFade .18s ease both}
+@keyframes shellFade{from{opacity:.35}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.page{animation:none}}
+.pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:24px 0 14px}
+.pagehead h1{font:800 30px/1.3 "Songti SC","STSong","SimSun",serif;letter-spacing:.03em}
+.pagehead p{margin-top:5px;max-width:860px;font-size:13px;line-height:1.7}
+.segbar{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px;margin:0 0 18px;background:#eae6dd;border-radius:13px;max-width:100%}
+.segbar button{min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--sub);font-size:14px;font-weight:600;padding:8px 15px;gap:6px;white-space:nowrap;box-shadow:none;line-height:1.2}
+.segbar button:hover:not(:disabled){background:rgba(255,255,255,.55);color:var(--ink)}
+.segbar button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(24,22,18,.08),0 4px 14px -8px rgba(24,22,18,.3)}
+.segbar .navicon{width:16px;height:16px}
+.subpage{min-width:0}
+#homeRadar{margin-top:6px}
+#breakReports{margin-top:22px}
+#breakReports #reports{margin-bottom:0}
+#fanqieWrap{min-width:0}
+#inspireFlow{min-width:0}
+#meMore>*+*{margin-top:18px}
+#notePanel,#checkPanel{margin-top:18px;border-top:1px solid var(--line)}
+#notePanel h2,#checkPanel h2{font-size:17px}
+
+/* 圆角卡片与现代表面：保留既有黑白组件可用 */
+.card{border:1px solid var(--line);border-top:1px solid var(--line);border-radius:var(--shell-radius);box-shadow:var(--shell-shadow);background:var(--card)}
+#chartCard{border-radius:var(--shell-radius);border-color:var(--line);background:#fff;box-shadow:var(--shell-shadow)}
+#blank{background:#fbfaf7;border-radius:var(--shell-radius)}
+.notice{border-radius:8px}
+.subpanel{border-radius:10px;background:#f4f1ea}
+.card .card,.subpanel .card{border-radius:10px;box-shadow:none}
+.file{border-radius:10px;background:#f7f5ef}
+summary{color:var(--sub)}
+main.wrap{padding-bottom:68px}
+.shelfbar{top:var(--topbar-h)}
+#shelf{scroll-margin-top:calc(var(--topbar-h) + 10px)}
+#fanqie,#inspireFlow{scroll-margin-top:calc(var(--topbar-h) + 10px)}
+
+/* 移动端底部 4 项 tab bar */
+.bottom-nav{display:none}
+@media(max-width:720px){
+ :root{--topbar-h:54px}
+ .topbar .bar{height:var(--topbar-h);padding:0 14px;gap:8px;flex-wrap:nowrap}
+ .topbar .brand{font-size:16px;gap:7px}
+ .topbar .brand svg{width:29px;height:29px}
+ .brand-name{font-size:16px}
+ .brand-sub{display:none}
+ .mainnav{display:none!important}
+ .topbar-right{gap:6px}
+ .offline-check{font-size:12px;gap:6px}
+ .offline-check input{width:15px;height:15px}
+ #offline{width:32px;height:19px}
+ #offline:before{width:13px;height:13px}
+ #offline:checked:before{transform:translateX(13px)}
+ .pagehead{margin:16px 0 10px}
+ .pagehead h1{font-size:25px}
+ .pagehead p{font-size:12.5px;line-height:1.65}
+ .segbar{display:flex;width:100%;margin-bottom:14px;padding:4px;gap:3px}
+ .segbar button{flex:1 1 auto;justify-content:center;padding:8px 8px;font-size:13px;min-height:38px}
+ .segbar .navicon{display:none}
+ main.wrap{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+ .bottom-nav{display:flex;align-items:stretch;gap:4px;position:fixed;left:0;right:0;bottom:0;z-index:80;width:auto;order:0;overflow:visible;height:auto;margin:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);box-shadow:0 -8px 24px -18px rgba(24,22,18,.35)}
+ .bottom-nav button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;border:0;border-radius:12px;background:transparent;color:var(--sub);font-size:11px;font-weight:600;padding:5px 2px;white-space:nowrap;position:static;height:auto;line-height:1.2}
+ .bottom-nav button:hover:not(:disabled){background:#f4f1ea;color:var(--ink)}
+ .bottom-nav button[aria-pressed=true]{color:var(--ink);background:#f1eee7}
+ .bottom-nav button:after{content:none!important;display:none!important}
+ .bottom-nav .navicon{width:22px;height:22px}
+}
+
+/* ===== 0.6.1 视觉刷新：统一浅色工作台设计系统（仅样式，不改结构） ===== */
+:root{
+ --paper:#f6f5f2;--card:#fff;--ink:#22262b;--sub:#71716b;--line:#e6e4de;
+ --accent:#d9481c;--accent-hover:#bf3c13;--accent-soft:#fbeae2;--accent-ink:#c2400f;
+ --radius:12px;--shadow:0 1px 2px rgba(28,25,20,.04);
+}
+body{background:var(--paper);color:var(--ink);letter-spacing:.01em}
+::selection{background:var(--accent);color:#fff}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 控件：统一圆角、边框与高度 */
+button,a.btn,input:not([type=checkbox]),select{
+ border:1px solid #d9d6cf;border-radius:8px;background:#fff;padding:7px 14px;min-height:36px;
+ font-size:13px;transition:background .14s,border-color .14s,box-shadow .14s}
+button:hover:not(:disabled),a.btn:hover{background:#f3f1ec;border-color:#cbc7be}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+.quiet{background:var(--accent-soft);color:var(--accent-ink);border-color:transparent;font-weight:600}
+.quiet:hover:not(:disabled){background:#f6dccc;border-color:transparent}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px rgba(217,72,28,.12)}
+input[type=file]{border-style:solid}
+input::file-selector-button{border-radius:6px;background:var(--accent-soft);color:var(--accent-ink)}
+#offline{background:#b9b6ae}
+#offline:checked{background:var(--accent)}
+
+/* 顶栏与导航：选中态为浅橙胶囊，不再用黑块 */
+header.topbar{background:rgba(255,255,255,.94);border-bottom:1px solid var(--line)}
+.topbar .bar{height:60px}
+.topbar .brand-name{font-size:17px;font-weight:700;letter-spacing:.02em}
+.brand-sub{font-size:9.5px;letter-spacing:2px;color:#a3a099}
+.topbar .brand svg{width:32px;height:32px}
+.mainnav{gap:2px}
+.mainnav button{border-radius:8px;min-height:36px;padding:7px 15px;font-size:14px;font-weight:500;color:var(--sub)}
+.mainnav button:hover:not(:disabled){background:#f0eee9;color:var(--ink)}
+.mainnav button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);font-weight:650}
+.mainnav button[aria-pressed=true]:hover{background:#f6dccc}
+
+/* 页头：小号无衬线标题 + 弱化说明 */
+.pagehead{margin:20px 0 14px;gap:8px}
+.pagehead h1{font:700 21px/1.35 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.01em}
+.pagehead p{margin-top:4px;font-size:12.5px;line-height:1.7;color:var(--sub);max-width:760px}
+.heading{margin:20px 0 12px}
+.heading h1,h1{font:700 20px/1.4 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.01em}
+h2{font-size:16px;font-weight:650}
+h3{font-size:14px;font-weight:650}
+p{font-size:12.5px}
+
+/* 卡片与表面 */
+.card{border:1px solid var(--line);border-top:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px;margin-bottom:14px}
+#chartCard{border-radius:var(--radius);border-color:var(--line);box-shadow:var(--shadow);padding:16px 20px}
+#chartCard h2{font-size:16px}
+#blank{background:#fbfaf8;border-radius:var(--radius)}
+.subpanel{background:#f7f5f1;border-radius:10px}
+.file{background:#faf9f6;border:1px dashed #cfcbc2;border-radius:10px}
+.grid{gap:14px;margin-bottom:14px}
+main.wrap{padding-bottom:56px}
+
+/* 子页切换：更轻的分段控件 */
+.segbar{background:#edeae4;border-radius:10px;padding:3px;gap:2px;margin-bottom:14px}
+.segbar button{border-radius:8px;min-height:34px;padding:6px 14px;font-size:13px;font-weight:500}
+.segbar button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(28,25,20,.1)}
+.segbar button:hover:not(:disabled){background:rgba(255,255,255,.6)}
+
+/* 提示条：弱化底色，错误不再用黑块 */
+.notice{background:#f0eee9;border-radius:8px;font-size:12.5px;color:#55534d;padding:9px 12px}
+.notice.ok{background:#eef4ec;color:#3c6b43}
+.notice.error{background:#fdecea;color:#b3261e}
+#mode{border-left:3px solid var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
+
+/* 列表 / 表格 / 小控件 */
+.badge{background:#f0eee9;color:var(--sub);border-radius:6px;font-weight:500}
+.period{border-color:#d9d6cf;border-radius:8px}
+.period button{min-height:30px;font-size:12px}
+.period button[aria-pressed=true],.episode button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+th{background:#f7f6f3;color:var(--sub)}
+td{border-bottom-color:#f0eee9}
+tr:hover td{background:#faf9f6}
+.topic[aria-pressed=true],.picked{background:var(--accent-soft)}
+.picked td:first-child,.topic[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+.track{background:#eeece7}
+.track i{background:var(--accent)}
+.topic:nth-child(n+5) i{background:#e89a7d}
+.topic-head{background:#f7f6f3}
+.increase{color:var(--accent)}
+.decrease{color:#0d835c}
+.link,td button{color:var(--accent-ink)}
+details{border-top-color:var(--line)}
+summary{font-size:12.5px}
+#guide .stagebar button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);border-color:transparent;font-weight:600}
+#briefs .badge{background:var(--accent-soft);color:var(--accent-ink)}
+#briefs h2{font-size:20px}
+#report{font-size:13px;line-height:1.85}
+.shelfbar{background:rgba(255,255,255,.96)}
+.livestream .seg.cur{background:var(--accent-soft)}
+
+@media(max-width:720px){
+ .topbar .bar{height:52px}
+ .pagehead{margin:14px 0 10px}
+ .pagehead h1{font-size:19px}
+ .pagehead p{font-size:12px}
+ .heading h1,h1{font-size:18px}
+ .card{padding:14px 14px}
+ .bottom-nav button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
+}
+
+/* 链接按钮修正：a.btn 的元素+类优先级高于 .primary，导致「导出选题简报」等白底白字 */
+a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+a.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+a.btn.quiet{background:var(--accent-soft);color:var(--accent-ink)}
+a.btn.quiet:hover{background:#f6dccc;color:var(--accent-ink)}
+
+/* 运行时注入样式的模块（拆爆款/剧场/番茄/爆款库/检查纠正/灵感工作流）统一配色 */
+body .bk-badge{background:var(--accent-soft);color:var(--accent-ink);border-radius:6px}
+body .bk-guide{background:#f7f6f3;border-left:3px solid #d9d6cf;border-radius:8px;font-size:12.5px}
+body .bk-ctx{border-radius:8px;background:#f8f7f4}
+body .bk-ctx.ok{border-left:3px solid #7fa174}
+body .bk-banner{background:var(--accent-soft);color:var(--accent-ink);border-radius:8px;font-size:12.5px}
+body .bk-banner .primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+body .bk-banner.bk-env{background:#f0eee9;color:#55534d;border-left:3px solid #b9b6ae}
+body .bk-result{border-top:1px solid var(--line)}
+body .bk-md blockquote,body .hits-md blockquote{border-left:3px solid #d9d6cf;background:#f8f7f4;border-radius:0 6px 6px 0}
+body .bk-chip,body .bk-limits{border-radius:6px}
+body #coach .coach-issue.blocking .coach-rule{background:#fdecea;color:#b3261e}
+body #coach .coach-diff.after{background:#e8f0e6;color:#2c5233}
+body #hits .hits-kind{background:var(--accent-soft);color:var(--accent-ink);border-radius:6px}
+body #hits .hits-reader-meta .badge{background:#f0eee9;color:var(--sub)}
+body #theater .tep[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);border-color:transparent;font-weight:600}
+body #theater .tcard{border-radius:10px}
+body #theater .tcard[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+body #theater .tmode{border-left:3px solid #d9d6cf;border-radius:6px;background:#f8f7f4;font-size:12.5px}
+body #theater .tdm,body #theater .tcm{border-radius:10px}
+body #fanqie .fq-rank-no{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:17px;font-weight:700;color:#b6b2aa}
+body #fanqie .fq-row:nth-child(-n+3) .fq-rank-no{color:var(--accent)}
+body #fanqie .fq-detailhead h2{font:700 20px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}
+body #fanqie .fq-booklink{font-size:15px}
+body #fanqie .fq-tag{border-radius:6px;background:#f7f6f3}
+body #fanqie .fq-abstract{border-left:3px solid #d9d6cf;background:#f8f7f4;border-radius:0 8px 8px 0}
+body #fanqie .fq-chapters{border-radius:8px}
+body #fanqie .fq-chbtn:hover:not(:disabled){background:#f0eee9}
+body #inspireFlow button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+body #inspireFlow button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+body #inspireFlow .insp-note.error{background:#fdecea;color:#b3261e}
+body #inspireFlow .insp-step[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-ink);border-color:transparent}
+body #inspireFlow .insp-step[aria-pressed="true"]:hover:not(:disabled){background:#f6dccc}
+body #inspireFlow .insp-step[aria-pressed="true"] .insp-step-state{background:rgba(217,72,28,.14);color:var(--accent-ink)}
+body #inspireFlow .insp-step.is-done:not([aria-pressed="true"]) .insp-step-state{background:#e8f0e6;color:#2c5233}
+body #inspireFlow .insp-badge.is-confirmed,body #inspireFlow .insp-pub-chip.is-confirmed{background:#e8f0e6;color:#2c5233}
+body #inspireFlow .insp-issue.blocking .insp-rule{background:#fdecea;color:#b3261e}
+body #inspireFlow h2{font:700 17px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.01em}
+body #hits .hits-reader h1{font:700 22px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}
+body #hits .hits-md h2{font:700 19px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}
+/* 首页品牌行隐藏在 ui-home.js（其样式运行时注入，需同源修改）；上传表单控件圆角统一 */
+body .bk-field input[type=text],body .bk-field select,body .bk-field textarea{border-radius:8px;border-color:#d9d6cf}
+body .bk-field input[type=file]{border-radius:8px}
+body .bk-opts input[type=number]{border-radius:8px;border-color:#d9d6cf}
+body .bk-warns,body .bk-check{border-radius:8px}
+</style>
 </head>
 <body>
-<header><div class="wrap bar">
-<div class="brand"><svg width="40" height="40" viewBox="0 0 44 44" aria-hidden="true"><path fill="#111" d="M22 12Q22 1 36 2Q33 12 22 12"/><path fill="#111" d="M22 11C5 3-2 24 10 37Q15 43 22 40Q30 43 36 35C46 20 37 4 22 11"/><path fill="white" d="M18 18Q18 16 20 17L30 24Q31 25 30 26L20 32Q18 33 18 31Z"/></svg>红果研究台</div>
-<nav aria-label="工作区"><button id="tabRadar" aria-pressed="true"><svg class="navicon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 7a5 5 0 1 0 7 6M12 12l7-7"/></svg>热度雷达</button><button id="tabStudio" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="m10 9 5 3.5-5 3.5z"/></svg>搜剧拆剧</button><button id="tabTheater" aria-pressed="false">红果剧场</button><button id="tabBook" aria-pressed="false">小说拆本</button><button id="tabFanqie" aria-pressed="false">番茄书城</button><button id="tabLibrary" aria-pressed="false">剧本库</button><button id="tabHits" aria-pressed="false">爆款库</button><button id="tabInsight" aria-pressed="false">选题联动</button><button id="tabGuide" aria-pressed="false">创作指南</button><button id="tabCoach" aria-pressed="false">检查纠正</button></nav>
-<p class="navhint" id="navHint">左右滑动查看更多页签 →</p>
-<label class="check"><input type="checkbox" role="switch" id="offline" aria-describedby="mode">页面离线</label>
+<header class="topbar"><div class="wrap bar">
+<a class="brand" id="brandHome" href="/" aria-label="红果研究台 · 回到首页"><svg width="38" height="38" viewBox="0 0 44 44" aria-hidden="true"><path fill="#111" d="M22 12Q22 1 36 2Q33 12 22 12"/><path fill="#111" d="M22 11C5 3-2 24 10 37Q15 43 22 40Q30 43 36 35C46 20 37 4 22 11"/><path fill="white" d="M18 18Q18 16 20 17L30 24Q31 25 30 26L20 32Q18 33 18 31Z"/></svg><span class="brand-text"><span class="brand-name">红果研究台</span><span class="brand-sub">短剧研究台</span></span></a>
+<nav class="mainnav" aria-label="主导航"><button type="button" id="navHome" data-nav="home" aria-pressed="true"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg>首页</button><button type="button" id="navBreak" data-nav="break" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l9 12"/><path d="M18 4 9 16"/><circle cx="6.5" cy="19" r="2.2"/><circle cx="17.5" cy="19" r="2.2"/></svg>拆爆款</button><button type="button" id="navInspire" data-nav="inspire" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/></svg>番茄灵感</button><button type="button" id="navMe" data-nav="me" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>我的</button></nav>
+<div class="topbar-right"><label class="check offline-check" title="离线模式只使用本机缓存"><input type="checkbox" role="switch" id="offline" aria-describedby="mode"><span>页面离线</span></label></div>
 </div></header>
-<main class="wrap">
-<p class="notice ok" id="mode" role="status">页面离线：只使用本机缓存，不发起平台请求；可离线导入字幕、翻看已缓存选集与报告。关闭此开关即可联网搜索、获取选集与弹幕。不影响后台定时采集。</p>
+<div id="legacyNav" hidden aria-hidden="true"><nav aria-label="工作区"><button id="tabRadar" aria-pressed="true"><svg class="navicon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 7a5 5 0 1 0 7 6M12 12l7-7"/></svg>热度雷达</button><button id="tabStudio" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="m10 9 5 3.5-5 3.5z"/></svg>搜剧拆剧</button><button id="tabTheater" aria-pressed="false">红果剧场</button><button id="tabBook" aria-pressed="false">小说拆本</button><button id="tabFanqie" aria-pressed="false">番茄书城</button><button id="tabLibrary" aria-pressed="false">剧本库</button><button id="tabHits" aria-pressed="false">爆款库</button><button id="tabInsight" aria-pressed="false">选题联动</button><button id="tabGuide" aria-pressed="false">创作指南</button><button id="tabCoach" aria-pressed="false">检查纠正</button></nav><p class="navhint" id="navHint"></p></div>
+<main class="wrap" id="main">
+<p class="notice ok" id="mode" role="status" aria-live="polite" hidden>页面离线：只使用本机缓存，不发起平台请求；可离线导入字幕、翻看已缓存选集与报告。关闭此开关即可联网搜索、获取选集与弹幕。不影响后台定时采集。</p>
 <p role="alert" class="notice error" id="loadError"></p>
+<section id="pageHome" class="page" data-page="home">
+<div id="home"></div>
+<div id="homeRadar" hidden>
 <section id="radar">
 <div class="line heading"><div><h1>热度雷达</h1><p id="stamp">正在读取本机快照…</p></div><div class="flex"><button id="fillHistory" disabled>补录历史</button><button id="refresh" class="primary"><svg viewBox="0 0 24 24" class="navicon"><path d="M20 6v5h-5M4 18v-5h5M5 9a8 8 0 0 1 15 2M4 13a8 8 0 0 0 15 2"/></svg><span>刷新热榜</span></button></div></div><p role="status" id="archiveStatus"></p>
 <section id="chartCard" hidden><div class="line"><h2>短剧热度对比</h2><div class="flex"><select id="compareSource" aria-label="比较口径"><option value="archive">公开历史 · 每日</option><option value="history">本机 · 每日</option><option value="intraday">本机 · 日内</option></select><select id="span" aria-label="天数"><option value="7">7 天</option><option selected value="14">14 天</option><option value="30">30 天</option><option value="120">全部</option></select></div></div><div class="flex" id="selectors"></div><div id="featurePlot"></div><div id="ruler" aria-live="polite"></div><p id="chartSummary"></p><small id="basis"></small></section><p class="notice" role="status" id="warning"></p>
@@ -179,6 +428,22 @@ nav{gap:12px;margin-left:18px}nav button{white-space:nowrap} @media(max-width:10
 <section class="card" id="forecastPanel"><div class="line"><h2>预测与凭据</h2><button id="forecastSync" class="quiet">生成预测 / 对账</button></div><div id="forecastList"></div><small class="hint">连续 14 个完整日点才生成 7 天预测；分别跟踪公开档案和工作台日线；每条留存发出日、目标日与输入点，目标日结束后按窗口 7 日均值对账，误差 ≤15% 记命中。缺日不补零、标“数据不足”。预测是可证伪的基线，不是爆款承诺。</small></section>
 <section class="card"><h3>数据口径</h3><p>仅统计热播榜前 30 条有效剧目，剔除推荐位。题材取平台首个分类标签，无标签记作「未分类」。</p><details><summary>占比与预测如何计算？</summary><p>题材占比 = 该题材热度之和 ÷ 榜内全部有效剧目的总热度。占比变化以百分点（pp）表示。历史掉榜剧目不参与统计。</p><p>预测为未来窗口均值的基线估计，不代表确定趋势。题材缺少连续数据时不预测。7 天预测需要至少连续 14 天数据，28 天预测需要至少连续 56 天数据。缺少可用数据时显示 “—”。</p></details></section>
 </section>
+</div>
+</section>
+
+<section id="pageBreak" class="page" data-page="break" hidden>
+<div class="pagehead">
+<div><h1>拆爆款</h1><p>把一部剧拆成可复用的爆款逻辑：边看边拆、上传视频后拆，或到爆款库与方法论里找答案。拆解报告集中在本页下方，两种拆法都能看到。</p></div>
+</div>
+<div class="segbar" role="group" aria-label="拆爆款方式">
+<button type="button" data-break="watch" aria-pressed="true"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5z"/></svg>边看边拆</button>
+<button type="button" data-break="upload" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg>上传视频后拆</button>
+<button type="button" data-break="hits" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>爆款库 · 方法论</button>
+</div>
+<div id="breakWatch" class="subpage">
+<section id="theater" hidden></section>
+</div>
+<div id="breakUpload" class="subpage" hidden>
 <section id="studio" hidden>
 <div class="heading"><h1>搜剧拆剧</h1><p>可先选集关联弹幕，也可以直接导入有权使用的字幕或音视频。</p></div>
 <div class="grid">
@@ -193,22 +458,51 @@ nav{gap:12px;margin-left:18px}nav button{white-space:nowrap} @media(max-width:10
 <button class="primary" id="analyze" disabled>生成拆剧报告</button><p class="notice" id="analysisMsg" role="status"></p>
 <div class="subpanel" id="jobBox" hidden><h3>拆解过程</h3><p>工作人员可在此实时跟随每一步；过程记录随报告保存，可随时回看。</p><ol id="jobLog" class="joblog"></ol></div></section>
 </div>
-<section class="card" id="reports"><div class="line"><h2>拆剧报告</h2><div class="flex"><select id="reportSelect" aria-label="查看历史报告"></select><a class="btn" id="srt" download hidden>导出 SRT</a><a class="btn" id="md" download hidden>导出 Markdown</a></div></div><p class="notice" role="status" id="reportMsg"></p><div class="flex"><button id="checkReport" disabled class="quiet">检查报告</button></div><details id="jobHistory" hidden><summary>拆解过程记录</summary><ol id="jobHistoryList" class="joblog"></ol></details><pre id="report">暂无报告。导入素材后，报告会保存在当前工作台。</pre></section>
+
 </section>
-<section id="theater" hidden></section>
+</div>
+<div id="breakHits" class="subpage" hidden>
 <section id="hits" hidden></section>
+</div>
+<div id="breakReports">
+<section class="card" id="reports"><div class="line"><h2>拆剧报告</h2><div class="flex"><select id="reportSelect" aria-label="查看历史报告"></select><a class="btn" id="srt" download hidden>导出 SRT</a><a class="btn" id="md" download hidden>导出 Markdown</a></div></div><p class="notice" role="status" id="reportMsg"></p><div class="flex"><button id="checkReport" disabled class="quiet">检查报告</button></div><details id="jobHistory" hidden><summary>拆解过程记录</summary><ol id="jobHistoryList" class="joblog"></ol></details><pre id="report">暂无报告。导入素材后，报告会保存在当前工作台。</pre></section></div>
+</section>
+
+<section id="pageInspire" class="page" data-page="inspire" hidden>
+<div class="pagehead">
+<div><h1>番茄灵感</h1><p>看番茄热榜 → 阅读公开章节 → 选中小说 → 策划 / 集纲 / 正文工作流。每一步都由你人工确认和修改，工具只出初稿与检查，不替你定创意。</p></div>
+</div>
+<div class="segbar" id="inspJumpBar" role="group" aria-label="番茄灵感快捷入口">
+<button type="button" id="inspJumpRank">① 番茄热榜选书</button>
+<button type="button" id="inspJumpFlow">② 改编工作流 · 策划→集纲→正文</button>
+<small class="hint" id="inspJumpHint" role="status"></small>
+</div>
+<div id="fanqieWrap">
 <section id="fanqie" hidden></section>
-<section id="coach" hidden></section>
-<section id="insight" hidden><div class="line heading"><div><h1>选题联动</h1><p id="briefDate"></p></div><div class="flex"><button id="addTitle">管理跟踪书目</button><a class="btn primary" download href="/api/insights?format=md" id="saveBrief">导出选题简报</a></div></div><div id="briefs"></div><details class="card"><summary>如何判断「小说先升」？</summary><p>仅比较昨天及之前的两个完整七日窗口，同一题材至少跟踪三部小说，全部连续记录且前周均值大于零。阅读数周均变化的中位数达到 5%，并且至少三分之二小说上升，才标记升温。红果同题材榜内份额未上升时标为「短剧待观察」。</p><p>这是对所选样本的描述，不是因果关系或已回测的爆款预测。两端按主标签粗分，例：豪门总裁归爱情，传统玄幻归玄幻。readCount 不是实时在读人数。榜内数量不等于市场供应量。</p></details></section>
-<section id="shelf" hidden><div class="heading"><h1>小说拆本</h1><p>按段整理分场、动作和对白。说话人需复核；网页版内容在团队内共享，私人稿件请用桌面版。</p></div>
-<section class="card"><div class="line"><h2>番茄小说 · 阅读趋势</h2><small>与红果热度分开记录</small></div><div class="flex" id="rowBook"><input id="fqID" class="grow" placeholder="番茄书籍 ID 或官网书页链接" aria-label="番茄书号"><button id="fqFetch" class="primary">查询并跟踪</button><select id="fqBooks" aria-label="已跟踪小说"></select><button id="fqUpdate">更新</button><button id="fqText">获取公开章节</button><button id="fqStop">停止跟踪</button></div><div id="chapterPick" class="flex" hidden><select id="fqStart" aria-label="首章"></select><label>本次章数 <input id="fqCount" type="number" min="1" max="20" value="1" style="width:80px"></label><label><input id="fqConsent" type="checkbox">我有权导入并使用这些章节</label><button id="fqImport">确认入库</button><small>每次最多 20 章，跳过锁定章节。失败时可按原范围重试。</small></div><p id="fqMsg" role="status"></p><h3 id="fqInfo"></h3><div id="bookPlot"></div><p id="fqNote"></p></section>
-<section class="card stack"><h2>工作台书架</h2><div class="flex"><label>导入文件 <input id="bookFile" type="file" accept=".txt,.md,.epub"></label><select id="library" aria-label="书架"></select></div><small>支持社区工具导出的 TXT、Markdown、无加密 EPUB，最多 16 MiB。仅导入有权处理的文本。</small><details><summary>粘贴正文或下载授权文件</summary><textarea id="bookText" rows="5" placeholder="粘贴小说，保留章节标题"></textarea><div class="flex"><button id="pasteBook">加入书架</button><input id="bookUrl" class="grow" type="url" placeholder="HTTPS .txt / .md / .epub 文件直链"><button id="linkBook">下载并入库</button></div></details><p id="bookMsg" role="status"></p></section>
-<section id="reader" hidden><div class="shelfbar"><div class="line"><h2 id="chapterTitle"></h2><div class="flex"><button id="prev">上一章</button><input type="number" min="1" id="chapterN" style="width:78px" aria-label="章节序号"><span id="chapterTotal"></span><button id="next">下一章</button></div></div><div class="flex"><button id="readMode" class="primary">边读边拆</button><button id="silentMode">静默解析全书</button><button id="pauseBook" hidden>暂停</button><button id="checkChapter">检查本章</button><a class="btn" download id="exportChapter" hidden>导出本章</a><a class="btn" download id="exportAll" hidden>导出全书台本</a></div><p id="progress" role="status"></p></div><div id="parallelText"></div></section>
+</div>
+<div id="inspireFlow"></div>
 </section>
+
+<section id="pageMe" class="page" data-page="me" hidden>
+<div class="pagehead">
+<div><h1>我的</h1><p>剧本库、检查纠正与模型设置、创作指南，以及选题联动和小说拆本等更多工具。</p></div>
+</div>
+<div class="segbar" role="group" aria-label="我的功能">
+<button type="button" data-me="library" aria-pressed="true">剧本库</button>
+<button type="button" data-me="coach" aria-pressed="false">检查纠正与模型</button>
+<button type="button" data-me="guide" aria-pressed="false">创作指南</button>
+<button type="button" data-me="more" aria-pressed="false">更多工具</button>
+</div>
+<div id="meLibrary" class="subpage">
 <section id="libraryPage" hidden><div class="line heading"><h1>剧本库</h1><button id="libraryRefresh">刷新列表</button></div><section class="card stack" id="libraryPanel"><div class="line"><h2>剧本库</h2><small>在线版全组可见 · 桌面版保存在本机</small></div><p>所有已解析的拆剧报告和小说台本集中可见，可打开、批注、检查。检查是规则初筛，最终判断由人做。</p><div id="libraryList"></div></section>
-<section class="card stack" id="notePanel" hidden><div class="line"><h2 id="noteTitle">批注</h2><button id="noteClose" class="quiet">关闭</button></div><div class="flex"><input id="noteAnchor" class="grow" placeholder="锚点，如“第3场”“第5章”" aria-label="批注锚点"><input id="noteText" class="grow" placeholder="批注内容" aria-label="批注内容"><button id="noteAdd" class="primary">添加批注</button></div><div id="noteList"></div></section>
-<section class="card stack" id="checkPanel" hidden><div class="line"><h2>剧本检查</h2><span class="badge" id="checkTarget"></span></div><p>阻断项：空内容、重复场号、场号乱序、时间轴乱序。提醒项：疑似错名（名字≤120 个、告警≤200 条）、相邻重复台词、占位符、单场超 120 秒、自定义禁用词、台词单句超 30 字、单集字数出界（与「检查纠正」同一算法，按可见汉字计）、疑似书面腔／AI 腔（检查词表 9 词，仅提示不自动改）。提醒每规则≤200、总计≤1000，超限会明确提示已截断。</p><label class="flex">单集字数口径 <select id="checkBand"><option value="">不查单集字数</option><option value="outline">提纲口径 · 每集不少于 100 字</option><option value="draft">正文口径 · 每集 800–1200 字</option></select></label><label>禁用词 <input id="banned" placeholder="多个词以逗号分隔"></label><div class="flex"><button id="recheck">重新检查</button><button id="closeCheck">收起检查</button></div><div id="checkResults"></div></section>
+
+
 </section>
+</div>
+<div id="meCoach" class="subpage" hidden>
+<section id="coach" hidden></section>
+</div>
+<div id="meGuide" class="subpage" hidden>
 <section id="guide" hidden>
 <div class="line heading"><div><h1>创作指南</h1><p>AI 辅助剧本创作：各阶段正确写法、常见坑与提示词模板 · 团队分享会整理 · 检查规则为初筛，最终判断由人做</p></div></div>
 <section class="card stack"><h2>总原则</h2><ul>
@@ -259,7 +553,26 @@ nav{gap:12px;margin-left:18px}nav button{white-space:nowrap} @media(max-width:10
 </tbody></table></div><small class="hint">推荐节奏：生成 → 监管先看 → 人工再看（第三道）→ 人工定稿 → 喂回自迭代 → 人工复核提示词。</small></section>
 <section class="card stack"><h2>自动检查规则</h2><p>在「搜剧拆剧」的拆剧报告与「小说拆本」的章节上点「检查」即可执行；规则是初筛，提醒项都需人通读判断。</p><div id="guideRules"></div><small class="hint">单集字数口径（与「检查纠正」同一算法）：按「第N集」分集（无「第N集」时按场头「场 X-Y」的 X 归集）；每集字数 = 对白+动作/叙述+集内正文行的可见汉字（不含标点、空白、场头行、集标题行、说话人前缀与标记；「第1集：正文」冒号后的集纲内容计入）。提纲每集不少于 100 字；正文每集 800–1200 字（生成 1000–1200，人工压到 800–900）。书面腔分两张词表：「检查词表」9 词仅提示不自动改，「自动替换词表」14 词可自动改口语。</small></section>
 </section>
+</div>
+<div id="meMore" class="subpage" hidden>
+<section id="insight" hidden><div class="line heading"><div><h1>选题联动</h1><p id="briefDate"></p></div><div class="flex"><button id="addTitle">管理跟踪书目</button><a class="btn primary" download href="/api/insights?format=md" id="saveBrief">导出选题简报</a></div></div><div id="briefs"></div><details class="card"><summary>如何判断「小说先升」？</summary><p>仅比较昨天及之前的两个完整七日窗口，同一题材至少跟踪三部小说，全部连续记录且前周均值大于零。阅读数周均变化的中位数达到 5%，并且至少三分之二小说上升，才标记升温。红果同题材榜内份额未上升时标为「短剧待观察」。</p><p>这是对所选样本的描述，不是因果关系或已回测的爆款预测。两端按主标签粗分，例：豪门总裁归爱情，传统玄幻归玄幻。readCount 不是实时在读人数。榜内数量不等于市场供应量。</p></details></section>
+<section id="shelf" hidden><div class="heading"><h1>小说拆本</h1><p>按段整理分场、动作和对白。说话人需复核；网页版内容在团队内共享，私人稿件请用桌面版。</p></div>
+<section class="card"><div class="line"><h2>番茄小说 · 阅读趋势</h2><small>与红果热度分开记录</small></div><div class="flex" id="rowBook"><input id="fqID" class="grow" placeholder="番茄书籍 ID 或官网书页链接" aria-label="番茄书号"><button id="fqFetch" class="primary">查询并跟踪</button><select id="fqBooks" aria-label="已跟踪小说"></select><button id="fqUpdate">更新</button><button id="fqText">获取公开章节</button><button id="fqStop">停止跟踪</button></div><div id="chapterPick" class="flex" hidden><select id="fqStart" aria-label="首章"></select><label>本次章数 <input id="fqCount" type="number" min="1" max="20" value="1" style="width:80px"></label><label><input id="fqConsent" type="checkbox">我有权导入并使用这些章节</label><button id="fqImport">确认入库</button><small>每次最多 20 章，跳过锁定章节。失败时可按原范围重试。</small></div><p id="fqMsg" role="status"></p><h3 id="fqInfo"></h3><div id="bookPlot"></div><p id="fqNote"></p></section>
+<section class="card stack"><h2>工作台书架</h2><div class="flex"><label>导入文件 <input id="bookFile" type="file" accept=".txt,.md,.epub"></label><select id="library" aria-label="书架"></select></div><small>支持社区工具导出的 TXT、Markdown、无加密 EPUB，最多 16 MiB。仅导入有权处理的文本。</small><details><summary>粘贴正文或下载授权文件</summary><textarea id="bookText" rows="5" placeholder="粘贴小说，保留章节标题"></textarea><div class="flex"><button id="pasteBook">加入书架</button><input id="bookUrl" class="grow" type="url" placeholder="HTTPS .txt / .md / .epub 文件直链"><button id="linkBook">下载并入库</button></div></details><p id="bookMsg" role="status"></p></section>
+<section id="reader" hidden><div class="shelfbar"><div class="line"><h2 id="chapterTitle"></h2><div class="flex"><button id="prev">上一章</button><input type="number" min="1" id="chapterN" style="width:78px" aria-label="章节序号"><span id="chapterTotal"></span><button id="next">下一章</button></div></div><div class="flex"><button id="readMode" class="primary">边读边拆</button><button id="silentMode">静默解析全书</button><button id="pauseBook" hidden>暂停</button><button id="checkChapter">检查本章</button><a class="btn" download id="exportChapter" hidden>导出本章</a><a class="btn" download id="exportAll" hidden>导出全书台本</a></div><p id="progress" role="status"></p></div><div id="parallelText"></div></section>
+</section>
+</div>
+</section>
+
+<section class="card stack" id="notePanel" hidden><div class="line"><h2 id="noteTitle">批注</h2><button id="noteClose" class="quiet">关闭</button></div><div class="flex"><input id="noteAnchor" class="grow" placeholder="锚点，如“第3场”“第5章”" aria-label="批注锚点"><input id="noteText" class="grow" placeholder="批注内容" aria-label="批注内容"><button id="noteAdd" class="primary">添加批注</button></div><div id="noteList"></div></section>
+<section class="card stack" id="checkPanel" hidden><div class="line"><h2>剧本检查</h2><span class="badge" id="checkTarget"></span></div><p>阻断项：空内容、重复场号、场号乱序、时间轴乱序。提醒项：疑似错名（名字≤120 个、告警≤200 条）、相邻重复台词、占位符、单场超 120 秒、自定义禁用词、台词单句超 30 字、单集字数出界（与「检查纠正」同一算法，按可见汉字计）、疑似书面腔／AI 腔（检查词表 9 词，仅提示不自动改）。提醒每规则≤200、总计≤1000，超限会明确提示已截断。</p><label class="flex">单集字数口径 <select id="checkBand"><option value="">不查单集字数</option><option value="outline">提纲口径 · 每集不少于 100 字</option><option value="draft">正文口径 · 每集 800–1200 字</option></select></label><label>禁用词 <input id="banned" placeholder="多个词以逗号分隔"></label><div class="flex"><button id="recheck">重新检查</button><button id="closeCheck">收起检查</button></div><div id="checkResults"></div></section>
 </main>
+<nav class="bottom-nav" id="bottomNav" aria-label="主导航（移动端）">
+<button type="button" id="mnavHome" data-nav="home" aria-pressed="true"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg><span>首页</span></button>
+<button type="button" id="mnavBreak" data-nav="break" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l9 12"/><path d="M18 4 9 16"/><circle cx="6.5" cy="19" r="2.2"/><circle cx="17.5" cy="19" r="2.2"/></svg><span>拆爆款</span></button>
+<button type="button" id="mnavInspire" data-nav="inspire" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/></svg><span>番茄灵感</span></button>
+<button type="button" id="mnavMe" data-nav="me" aria-pressed="false"><svg class="navicon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg><span>我的</span></button>
+</nav>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -385,7 +698,7 @@ function apply(data){state=data;window.renderCompare?.();historyList(data);diges
 async function load(refresh=false){if(loading||refresh&&offline())return;loading=true;updateControls();msg('loadError');$('refresh').querySelector('span').textContent=refresh?'正在刷新…':'读取中…';try{apply(await api(refresh?'refresh':'state',{},refresh?post:{}));await loadForecasts()}catch(e){msg('loadError',e.message,'error');if(!state.at)$('stamp').textContent='暂时无法读取快照'}finally{loading=false;$('refresh').querySelector('span').textContent='刷新热榜';updateControls()}}
 $('refresh').onclick=()=>load(true);
 let series=null,episode=null,source=null,searchSeq=0,seriesSeq=0,reportSeq=0,analyzing=false,downloading=false,collecting=false;
-function updateControls(){watchButton();const off=offline();$('mode').textContent=off?'本页仅查询工作台缓存，可离线导入字幕。页面离线开关不影响后台定时采集。':'本页可联网操作。页面离线开关不影响后台定时采集。';$('offline').disabled=downloading||analyzing||collecting||loading;$('refresh').disabled=off||loading;$('emptyHint').textContent=off?'当前没有可用的榜单缓存。关闭「页面离线」后，点击「刷新热榜」获取数据。':'点击「刷新热榜」记录首份快照，查看题材占比和单剧热度。打开页面只会读取本机数据。';$('comments').disabled=off||collecting;$('downloadBtn').disabled=off||downloading||analyzing;$('file').disabled=analyzing||downloading;$('permission').hidden=!source?.media;$('consent').disabled=off||analyzing;$('analyze').disabled=!source||analyzing||downloading||source.media&&(off||!$('consent').checked);$('analyze').textContent=analyzing?'分析中，请稍候…':'生成拆剧报告';$('association').textContent=episode?'关联：'+series.title+' · 第 '+episode.number+' 集':'未关联单集 · 独立分析';$('sourceName').textContent=source?source.name+(source.media?(off?' · 音视频转写需要联网':' · 需授权转写'):' · 本机处理'):''}
+function updateControls(){watchButton();const off=offline();$('mode').textContent=off?'页面离线：仅使用本机缓存，不发起平台请求；可离线导入字幕、翻看已缓存选集与报告。关闭此开关即可联网搜索、获取选集与弹幕。不影响后台定时采集。':'本页可联网操作。页面离线开关不影响后台定时采集。';$('mode').hidden=!off;$('offline').disabled=downloading||analyzing||collecting||loading;$('refresh').disabled=off||loading;$('emptyHint').textContent=off?'当前没有可用的榜单缓存。关闭「页面离线」后，点击「刷新热榜」获取数据。':'点击「刷新热榜」记录首份快照，查看题材占比和单剧热度。打开页面只会读取本机数据。';$('comments').disabled=off||collecting;$('downloadBtn').disabled=off||downloading||analyzing;$('file').disabled=analyzing||downloading;$('permission').hidden=!source?.media;$('consent').disabled=off||analyzing;$('analyze').disabled=!source||analyzing||downloading||source.media&&(off||!$('consent').checked);$('analyze').textContent=analyzing?'分析中，请稍候…':'生成拆剧报告';$('association').textContent=episode?'关联：'+series.title+' · 第 '+episode.number+' 集':'未关联单集 · 独立分析';$('sourceName').textContent=source?source.name+(source.media?(off?' · 音视频转写需要联网':' · 需授权转写'):' · 本机处理'):''}
 function clearSeries(){seriesSeq++;series=episode=null;$('selection').hidden=true;$('actions').hidden=true;msg('commentMsg');updateControls()}
 $('clear').onclick=clearSeries;
 function openSearch(title){page(true);$('query').value=title;$('search').requestSubmit()}
@@ -426,6 +739,10 @@ updateControls();
 <script src="/ui-hits.js"></script>
 <script src="/ui-fanqie.js"></script>
 <script src="/ui-coach.js"></script>
+<script src="/ui-shell.js"></script>
+<script src="/ui-home.js"></script>
+<script src="/ui-breakdown.js"></script>
+<script src="/ui-inspire.js"></script>
 <script>
 'use strict';
 const wizSpec=()=>({minutes:$('wizMinutes').value||'120',episodes:$('wizEpisodes').value||'70',audience:$('wizAudience').value||'男频',genre:$('wizGenre').value.trim()||'漫剧',n:$('wizEpisodeN').value||'1',input:$('wizInput').value.trim()});
