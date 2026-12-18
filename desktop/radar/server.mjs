@@ -48,7 +48,7 @@ const server=http.createServer(async(req,res)=>{
   if(p==='/api/state')return send(s.state());
   if(p==='/api/refresh'){try{return send(await update())}catch{return fail('本次热播榜数据不完整或网络不可用，已保留上次快照。',503)}}
   if(p==='/api/search')return send(await lookup(s,(q.get('q')||'').trim().slice(0,80),offline));
-  if(p==='/api/series')return send(await series(s,id,offline));
+  if(p==='/api/series'){try{return send(await series(s,id,offline))}catch(e){if(e?.message==='请先搜索剧名')return fail('请先搜索剧名',400);throw e}}
   if(p==='/api/media'){
    if(!/^[a-f0-9-]{36}\.mp4$/.test(file))return fail('文件无效',400);
    const path=join(dir,file);const stat=await import('node:fs/promises').then(m=>m.stat(path)).catch(()=>null);
