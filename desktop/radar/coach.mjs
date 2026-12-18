@@ -1017,6 +1017,29 @@ function sortIssues(issues) {
 // 明确截断标记：待续/未完/TBC/待补/（省略）等，或末尾为独立省略号行；正常「他犹豫了……」不算截断
 // 防误报：「敬请期待续集」「等待续写」不算「待续」；「未完的梦」「未完成」不算「未完」；TBC 需词边界
 const TRUNC_MARKER_RE = /(?:未完待续|(?<![期等留])待续(?![集写编作])|未完(?=[）)\]】。！？!?…\s]|$)|(?<![期等])待补(?!充)|TBC(?![A-Za-z])|to be continued|（\s*省略\s*）|\(\s*省略\s*\)|【\s*省略\s*】|\[\s*省略\s*\]|（\s*待补\s*）|\(\s*待补\s*\)|（\s*未完\s*）|\(\s*未完\s*\))/i;
+// 独立省略号行：任意个「…」，或连续 >=3 个英文句点/中文句号，二者可混排。
+// 手写线性扫描，等价于原 `^(?:…+|\.{3,}|。{3,})+$`，但避免嵌套量词在长串上指数回溯。
+function isEllipsisOnlyLine(line) {
+  if (line === '') return false;
+  let i = 0;
+  let saw = false;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '…') {
+      i += 1;
+      saw = true;
+      continue;
+    }
+    if (ch !== '.' && ch !== '。') return false;
+    let j = i + 1;
+    while (j < line.length && line[j] === ch) j += 1;
+    if (j - i < 3) return false;
+    saw = true;
+    i = j;
+  }
+  return saw;
+}
+
 function truncationMarkerReasons(text) {
   const trimmed = String(text ?? '').replace(/\s+$/, '');
   if (!trimmed) return [];
@@ -1026,7 +1049,7 @@ function truncationMarkerReasons(text) {
   const reasons = [];
   const m = TRUNC_MARKER_RE.exec(tail);
   if (m) reasons.push(`结尾出现明确未完/待续标记「${m[0]}」，疑似未完信号`);
-  else if (/^(?:…+|\.{3,}|。{3,})+$/.test(lastLine)) reasons.push('结尾为独立省略号行（如「……」独占一行），疑似未完信号');
+  else if (isEllipsisOnlyLine(lastLine)) reasons.push('结尾为独立省略号行（如「……」独占一行），疑似未完信号');
   return reasons;
 }
 

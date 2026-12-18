@@ -2,6 +2,10 @@ name: "ArcReel CodeQL Config"
 
 paths-ignore:
   - alembic/versions
+  # 随包内置的第三方 vendored 副本：hongguo-web 1.4.2 服务端（上游 MIT/GPL-3.0 混合，
+  # 来源与许可见 desktop/radar/hgweb/NOTICE.md）。按 vendor 依赖处理，不纳入本仓库源码扫描；
+  # 其自身回归由 desktop/radar 的打包自检覆盖。
+  - desktop/radar/hgweb
 
 # AlertSuppression 不在默认套件：不加载则行内 `# codeql[rule-id]` 抑制注释不会写入
 # SARIF suppressions[]，误报只能走 GitHub API dismiss（alert 编号还会随行号漂移）。

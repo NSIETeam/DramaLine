@@ -1126,6 +1126,13 @@ test('末集显著过短（< 前面中位数 50%）或明确截断标记 → O3�
     assert.match(got[0].message, /疑似截断/);
     assert.match(got[0].message, /未完信号/);
   }
+  // 独立省略号行：中文句号、混合省略号、更多连续点同样识别（原嵌套量词正则的等价线性判定）
+  for (const marker of ['。。。', '…...', '......']) {
+    const text = [...base, marker].join('\n');
+    const rLine = coach({stage: 'outline', text, targetEpisodes: 3});
+    assert.equal(rLine.issues.filter((i) => i.rule === 'O3').length, 1, `独立省略号行「${marker}」应报 O3`);
+  }
+
   // 正文同样识别明确标记
   const draftMarker = [ep(1, 900), ep(2, 900), ep(3, 900), '……'].join('\n');
   const rdm = coach({stage: 'draft', text: draftMarker, targetEpisodes: 3});
