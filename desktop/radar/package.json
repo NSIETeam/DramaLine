@@ -1,0 +1,1 @@
+{"name":"dramaline-radar","version":"0.6.1","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"test":"node --test *.test.mjs","start":"node server.mjs --open"},"dependencies":{"fflate":"0.8.2","openhongguo":"0.4.1"}}
